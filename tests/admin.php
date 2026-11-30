@@ -1139,7 +1139,7 @@ group('Tab "Schriften"');
 $cookie = $creator_session_cookie;
 $creator_home_check = request('GET', '/admin.php')['body'];
 is_same(request('GET', '/admin.php?action=fonts')['status'], 403, 'Direktaufruf von action=fonts durch Content Creator liefert 403');
-foreach (['upload_font', 'delete_font'] as $font_key) {
+foreach (['save_font_assignments', 'upload_font', 'delete_font'] as $font_key) {
     $r = request('POST', '/admin.php', ['csrf_token' => csrf_from($creator_home_check), $font_key => '1']);
     is_same($r['status'], 403, 'POST ' . $font_key . ' durch Content Creator liefert 403');
 }
@@ -1178,11 +1178,36 @@ is_same(count($font_stored), 1, 'Datei liegt in assets/user-fonts/');
 ok(str_contains((string)file_get_contents($tmp_root . '/assets/user-fonts/fonts.css'), "font-family: 'Roboto Mono';"), 'fonts.css wurde erzeugt');
 
 preg_match('/name="font_id" value="([a-f0-9]+)"/', $r['body'], $font_match);
+
+$front = request('GET', '/home')['body'];
+ok(str_contains($front, '/assets/user-fonts/fonts.css?v='), 'Frontend bindet fonts.css ein');
+$core_at  = strpos($front, 'assets/core.css');
+$fonts_at = strpos($front, 'assets/user-fonts/fonts.css');
+ok($core_at !== false && $fonts_at > $core_at, 'nach core.css');
+put($tmp_root . '/assets/custom.css', 'body { color: #000; }');
+$front = request('GET', '/home')['body'];
+ok(strpos($front, 'assets/custom.css') > strpos($front, 'assets/user-fonts/fonts.css'), 'vor custom.css');
+@unlink($tmp_root . '/assets/custom.css');
+
+$slot_post = ['font_slot_heading' => '', 'font_slot_body' => '', 'font_slot_site_name' => 'Roboto Mono', 'save_font_assignments' => '1'];
+$r = request('POST', '/admin.php', ['csrf_token' => 'falsches-token'] + $slot_post);
+ok(str_contains($r['body'], 'Ungültiges Sicherheits-Token'), 'Auswahl ohne gültiges CSRF-Token wird abgewiesen');
+$r = request('POST', '/admin.php', ['csrf_token' => $fonts_csrf] + $slot_post);
+ok(str_contains($r['body'], 'Schriftauswahl gespeichert.'), 'Auswahl speichern meldet Erfolg');
+ok(str_contains($r['body'], '<option value="Roboto Mono" selected>'), 'Auswahl ist im Formular vorausgewählt');
+ok(str_contains((string)file_get_contents($tmp_root . '/assets/user-fonts/fonts.css'), ".site-name {"), 'fonts.css enthält die Regel');
+$r = request('POST', '/admin.php', ['csrf_token' => $fonts_csrf, 'font_slot_body' => 'Comic Sans', 'save_font_assignments' => '1']);
+ok(str_contains($r['body'], 'nicht (mehr) installiert'), 'unbekannte Schrift wird abgewiesen');
+
+$r = request('POST', '/admin.php', ['csrf_token' => $fonts_csrf, 'font_id' => $font_match[1] ?? '', 'delete_font' => '1']);
+ok(str_contains($r['body'], 'wird noch verwendet'), 'verwendete Schrift lässt sich nicht löschen');
+$r = request('POST', '/admin.php', ['csrf_token' => $fonts_csrf, 'font_slot_heading' => '', 'font_slot_body' => '', 'font_slot_site_name' => '', 'save_font_assignments' => '1']);
 $r = request('POST', '/admin.php', ['csrf_token' => $fonts_csrf, 'font_id' => ['x'], 'delete_font' => '1']);
 ok($r['status'] === 200 && str_contains($r['body'], 'Schriftdatei nicht gefunden'), 'Array als font_id führt zu einer Meldung, nicht zu HTTP 500');
 $r = request('POST', '/admin.php', ['csrf_token' => $fonts_csrf, 'font_id' => $font_match[1] ?? '', 'delete_font' => '1']);
 ok(str_contains($r['body'], 'Schriftdatei gelöscht.'), 'Löschen meldet Erfolg');
 is_same(glob($tmp_root . '/assets/user-fonts/*.woff2'), [], 'Datei ist entfernt');
+ok(!str_contains(request('GET', '/home')['body'], 'user-fonts'), 'ohne Schriften bindet das Frontend nichts ein');
 
 // ── Kategorien ──
 

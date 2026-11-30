@@ -5,12 +5,14 @@ declare(strict_types=1);
  * Verwaltung selbst hochgeladener Schriftarten.
  *
  * Die Dateien liegen in assets/user-fonts/, daneben das daraus erzeugte
- * fonts.css mit den @font-face-Regeln. Die Schriftdaten stehen in
+ * fonts.css mit den @font-face-Regeln und der Schriftauswahl. Das Frontend
+ * bindet fonts.css ein, sobald es die Datei gibt. Die Schriftdaten stehen in
  * config/fonts.json:
  *
  *   files       Einträge {id, family, weight, style, file, size, created_at}.
  *               Dateien mit gleichem family-Wert bilden eine Familie.
- *   assignments Verwendung je Bereich (CMS_FONT_SLOTS), '' = keine Auswahl.
+ *   assignments Familie je Bereich (CMS_FONT_SLOTS), '' = keine Auswahl. Dann
+ *               gilt, was assets/style.css vorgibt.
  *
  * Beides liegt bewusst nicht in assets/style.css oder assets/fonts/: die
  * werden bei einem Update per FTP überschrieben.
@@ -22,6 +24,8 @@ declare(strict_types=1);
  *   - cms_font_validate_binary()  Dateiinhalt prüfen (WOFF2, TTF)
  *   - cms_font_add()              Datei speichern und eintragen
  *   - cms_font_delete()           Datei und Eintrag löschen
+ *   - cms_fonts_assign()          Schriftauswahl speichern
+ *   - cms_font_choices()          wählbare Familien
  *   - cms_fonts_css()             Inhalt von fonts.css erzeugen
  *
  * Schriftname, Stärke und Dateiname landen ungeschützt im erzeugten CSS.
@@ -51,6 +55,10 @@ const CMS_FONT_MAX_SIZE   = 2 * 1024 * 1024;
 const CMS_FONT_SLOTS      = ['heading', 'body', 'site_name'];
 const CMS_FONT_NAME_MAX   = 60;
 const CMS_FONT_EXTENSIONS = ['woff2', 'ttf'];
+
+/** Die mitgelieferten Schriften aus assets/style.css, ebenfalls wählbar. */
+const CMS_FONT_BUILTIN  = ['League Spartan', 'Quicksand'];
+const CMS_FONT_FALLBACK = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 
 /**
  * Namen, die eine eigene Schrift nicht tragen darf: die mitgelieferten
@@ -191,9 +199,10 @@ function cms_fonts_normalize(array $data): array {
             'created_at' => (string)($entry['created_at'] ?? ''),
         ];
     }
+    $choices = cms_font_choices($out['files']);
     foreach (CMS_FONT_SLOTS as $slot) {
         $value = $data['assignments'][$slot] ?? '';
-        $out['assignments'][$slot] = is_string($value) ? $value : '';
+        $out['assignments'][$slot] = in_array($value, $choices, true) ? $value : '';
     }
     return $out;
 }
@@ -225,12 +234,37 @@ function cms_font_families(array $files): array {
     return $families;
 }
 
+/**
+ * Alle Familien, die sich zuweisen lassen: erst die mitgelieferten, dann die
+ * hochgeladenen.
+ *
+ * @return list<string>
+ */
+function cms_font_choices(array $files): array {
+    // strval: ein rein numerischer Familienname wird als Array-Schlüssel zu int.
+    return array_merge(CMS_FONT_BUILTIN, array_map('strval', array_keys(cms_font_families($files))));
+}
+
 // ─── CSS ──────────────────────────────────────────────────────────────────────
 
-/** Die @font-face-Regeln. Die URLs sind relativ zu fonts.css. */
-function cms_fonts_css(array $files): string {
+/** Der vollständige Wert für font-family, mit Ersatzschriften. */
+function cms_font_stack(string $family): string {
+    return "'" . $family . "', " . CMS_FONT_FALLBACK;
+}
+
+/** Gibt es etwas auszugeben? Sonst braucht das Frontend kein fonts.css. */
+function cms_fonts_has_css(array $state): bool {
+    return $state['files'] !== [] || array_filter($state['assignments']) !== [];
+}
+
+/**
+ * Die @font-face-Regeln (URLs relativ zu fonts.css) und die Schriftauswahl.
+ * fonts.css wird nach style.css geladen, gleich starke Regeln gewinnen also.
+ * custom.css kommt danach und behält das letzte Wort.
+ */
+function cms_fonts_css(array $state): string {
     $css = "/* Automatisch erzeugt. Änderungen hier gehen beim nächsten Speichern verloren. */\n";
-    foreach (cms_font_families($files) as $family => $cuts) {
+    foreach (cms_font_families($state['files']) as $family => $cuts) {
         foreach ($cuts as $cut) {
             $format = str_ends_with($cut['file'], '.woff2') ? 'woff2' : 'truetype';
             $css .= "\n@font-face {\n"
@@ -242,7 +276,29 @@ function cms_fonts_css(array $files): string {
                 . "}\n";
         }
     }
+
+    $variables = '';
+    foreach (['heading' => '--font-heading', 'body' => '--font-body'] as $slot => $variable) {
+        if ($state['assignments'][$slot] !== '') {
+            $variables .= '    ' . $variable . ': ' . cms_font_stack($state['assignments'][$slot]) . ";\n";
+        }
+    }
+    if ($variables !== '') {
+        $css .= "\n:root {\n" . $variables . "}\n";
+    }
+    if ($state['assignments']['site_name'] !== '') {
+        $css .= "\n.site-name {\n    font-family: " . cms_font_stack($state['assignments']['site_name']) . ";\n}\n";
+    }
     return $css;
+}
+
+/** fonts.css passend zum Stand schreiben oder entfernen. */
+function cms_fonts_write_css(array $state): bool {
+    $path = CMS_FONTS_DIR . '/fonts.css';
+    if (!cms_fonts_has_css($state)) {
+        return !is_file($path) || @unlink($path);
+    }
+    return cms_fonts_ensure_dir() && @file_put_contents($path, cms_fonts_css($state), LOCK_EX) !== false;
 }
 
 // ─── Schreiben ────────────────────────────────────────────────────────────────
@@ -284,8 +340,7 @@ function cms_fonts_update(callable $change): array {
         }
 
         $json = json_encode($next, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        if ($json === false || !cms_fonts_ensure_dir()
-            || @file_put_contents(CMS_FONTS_DIR . '/fonts.css', cms_fonts_css($next['files']), LOCK_EX) === false) {
+        if ($json === false || !cms_fonts_write_css($next)) {
             return $write_error;
         }
         rewind($handle);
@@ -406,4 +461,29 @@ function cms_font_delete(string $id): array {
     // fehlende Datei zeigen.
     @unlink(CMS_FONTS_DIR . '/' . $font['file']);
     return ['ok' => true, 'font' => $font];
+}
+
+/**
+ * Speichert die Schriftauswahl. Nicht genannte Bereiche bleiben unverändert,
+ * '' hebt eine Auswahl auf.
+ *
+ * @param array<string, string> $changes Bereich => Familie
+ * @return array{ok: true}|array{ok: false, code: string, error: string}
+ */
+function cms_fonts_assign(array $changes): array {
+    return cms_fonts_update(static function (array $state) use ($changes): array {
+        // Geprüft wird unter der Sperre: die Schrift könnte gerade gelöscht
+        // worden sein.
+        $choices = cms_font_choices($state['files']);
+        foreach ($changes as $slot => $family) {
+            if (!in_array($slot, CMS_FONT_SLOTS, true)) {
+                return cms_fonts_error('invalid_slot', 'Unbekannter Bereich für eine Schrift.');
+            }
+            if ($family !== '' && !in_array($family, $choices, true)) {
+                return cms_fonts_error('unknown_font', 'Die gewählte Schrift ist nicht (mehr) installiert.');
+            }
+            $state['assignments'][$slot] = $family;
+        }
+        return $state;
+    });
 }

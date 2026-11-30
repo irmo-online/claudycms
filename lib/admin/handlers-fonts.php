@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * POST-Handler für den Tab "Schriften": Hochladen, Löschen.
+ * POST-Handler für den Tab "Schriften": Auswahl, Hochladen, Löschen.
  *
  * Jeder Handler prüft die Rolle 'settings' über guard() selbst — die Formulare
  * posten ohne ?action=fonts in der URL auf admin.php.
@@ -10,6 +10,24 @@ declare(strict_types=1);
 if (!defined('CMS_ENTRY')) {
     http_response_code(403);
     exit('Forbidden');
+}
+
+function handle_save_font_assignments(): HandlerResult {
+    $error = guard('settings');
+    if ($error !== null) {
+        return HandlerResult::failure($error, 'fonts');
+    }
+    $changes = [];
+    foreach (CMS_FONT_SLOTS as $slot) {
+        // Ein fehlendes Feld lässt den Bereich, wie er ist.
+        if (is_string($_POST['font_slot_' . $slot] ?? null)) {
+            $changes[$slot] = post_str('font_slot_' . $slot);
+        }
+    }
+    $result = cms_fonts_assign($changes);
+    return $result['ok']
+        ? HandlerResult::success('Schriftauswahl gespeichert.', 'fonts')
+        : HandlerResult::failure($result['error'], 'fonts');
 }
 
 function handle_upload_font(): HandlerResult {

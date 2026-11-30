@@ -294,6 +294,7 @@ $post_handlers = [
     'delete_category'        => handle_delete_category(...),
     'save_category_settings' => handle_save_category_settings(...),
     // Schriften
+    'save_font_assignments'  => handle_save_font_assignments(...),
     'upload_font'            => handle_upload_font(...),
     'delete_font'            => handle_delete_font(...),
     // Redirects

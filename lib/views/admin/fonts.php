@@ -5,12 +5,53 @@ if (!defined('CMS_ENTRY')) {
     http_response_code(403);
     exit('Forbidden');
 }
-$font_families = cms_font_families(cms_fonts_load()['files']);
+$font_state    = cms_fonts_load();
+$font_families = cms_font_families($font_state['files']);
+$font_choices  = cms_font_choices($font_state['files']);
+$font_slots    = [
+    'heading'   => ['Überschriften', 'Standard (laut Design)',
+                    'Gilt auch für die Navigation und, ohne eigene Auswahl, für den Seitennamen.'],
+    'body'      => ['Fließtext', 'Standard (laut Design)', ''],
+    'site_name' => ['Seitenname im Header', 'Standard (wie bisher)',
+                    'Der Seitenname wird in Stärke 900 gezeigt. Fehlt der Schrift dieser Schnitt, rechnet der Browser ihn selbst nach oder nimmt den nächsten vorhandenen.'],
+];
+// Neben einem Logo ohne Titel gibt es keinen Seitennamen, der die Schrift zeigen könnte.
+$font_cfg = load_config();
+if (trim((string)($font_cfg['site_logo'] ?? '')) !== ''
+    && LogoDisplay::tryFrom((string)($font_cfg['site_logo_display'] ?? '')) !== LogoDisplay::LogoUndTitel) {
+    $font_slots['site_name'][2] = 'Zurzeit ohne Wirkung: Im Header steht nur das Logo, kein Seitenname.';
+}
 // Nach einem Fehler bleiben die Textfelder gefüllt. Die Datei muss neu gewählt
 // werden, das lässt der Browser nicht anders zu.
 $font_form = static fn(string $key, string $default = ''): string => $error !== '' ? post_str($key, $default) : $default;
 ?>
     <div class="settings-section">
+        <h2>Schriftauswahl</h2>
+        <p class="settings-hint">
+            Die Auswahl wirkt sofort auf der Website. Eigene Regeln in custom.css oder im CSS einer Landingpage
+            haben Vorrang.
+        </p>
+        <form method="post">
+            <?= csrf_field() ?>
+            <?php foreach ($font_slots as $slot => [$slot_label, $slot_default, $slot_hint]): ?>
+                <div class="form-group">
+                    <label for="font_slot_<?= e($slot) ?>"><?= e($slot_label) ?></label>
+                    <select id="font_slot_<?= e($slot) ?>" name="font_slot_<?= e($slot) ?>">
+                        <option value=""><?= e($slot_default) ?></option>
+                        <?php foreach ($font_choices as $family): ?>
+                            <option value="<?= e($family) ?>"<?= $font_state['assignments'][$slot] === $family ? ' selected' : '' ?>><?= e($family) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <?php if ($slot_hint !== ''): ?>
+                        <div class="settings-hint"><?= e($slot_hint) ?></div>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+            <button type="submit" name="save_font_assignments" class="btn btn-primary btn-sm">Auswahl speichern</button>
+        </form>
+    </div>
+
+    <div class="settings-section mt-section">
         <h2>Schriftdatei hochladen</h2>
         <p class="settings-hint">
             Erlaubt sind .woff2 und .ttf bis <?= CMS_FONT_MAX_SIZE / 1048576 ?> MB. TTF-Dateien sind meist deutlich

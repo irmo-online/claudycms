@@ -5,7 +5,7 @@
  * Aufruf:  php tests/fonts.php
  * Rückgabe: Exit-Code 0 = alles grün, 1 = mindestens ein Fehlschlag.
  *
- * Prüft Eingaben, Dateiprüfung, Speichern und Löschen sowie das erzeugte CSS.
+ * Prüft Eingaben, Dateiprüfung, Speichern, Löschen, Auswahl und das erzeugte CSS.
  * Der Weg über das Admin-Formular liegt in tests/admin.php.
  */
 
@@ -161,14 +161,7 @@ is_same([file_get_contents(CMS_FONTS_FILE), file_get_contents(CMS_FONTS_DIR . '/
 // ─── Löschen ────────────────────────────────────────────────────────────────
 
 group('Löschen');
-// Die Zuweisung direkt setzen: geschützt werden muss sie unabhängig davon,
-// wer sie geschrieben hat.
-$assign = static function (string $family): void {
-    cms_fonts_update(static function (array $state) use ($family): array {
-        $state['assignments']['site_name'] = $family;
-        return $state;
-    });
-};
+$assign = static fn(string $family): array => cms_fonts_assign(['site_name' => $family]);
 $assign('Roboto Mono');
 ok(cms_font_delete($second['font']['id'])['ok'], 'weitere Datei einer verwendeten Familie darf weg');
 is_same(cms_font_delete($first['font']['id'])['code'] ?? null, 'in_use', 'letzte Datei einer verwendeten Familie bleibt');
@@ -177,7 +170,43 @@ $assign('');
 is_same(cms_font_delete('gibtsnicht')['code'] ?? null, 'not_found', 'unbekannte ID');
 ok(cms_font_delete($first['font']['id'])['ok'], 'ohne Verwendung löschbar');
 is_same(font_files(), [], 'keine Schriftdateien mehr');
-ok(!str_contains((string)file_get_contents(CMS_FONTS_DIR . '/fonts.css'), '@font-face'), 'CSS enthält keine Regeln mehr');
+ok(!is_file(CMS_FONTS_DIR . '/fonts.css'), 'ohne Schriften und Auswahl gibt es kein fonts.css');
+
+// ─── Auswahl ────────────────────────────────────────────────────────────────
+
+group('Schriftauswahl');
+$mono = cms_font_add('Roboto Mono', '400', 'normal', 'a.ttf', $ttf)['font'];
+$css  = static fn(): string => (string)file_get_contents(CMS_FONTS_DIR . '/fonts.css');
+ok(!str_contains($css(), ':root') && !str_contains($css(), '.site-name'), 'Installieren allein ändert nichts am Design');
+
+ok(cms_fonts_assign(['site_name' => 'Roboto Mono'])['ok'], 'Seitenname gesetzt');
+ok(str_contains($css(), ".site-name {\n    font-family: 'Roboto Mono', " . CMS_FONT_FALLBACK . ";\n}"), 'Regel für den Seitennamen');
+ok(!str_contains($css(), ':root'), 'Variablen bleiben unberührt');
+
+cms_fonts_assign(['heading' => 'Quicksand', 'body' => 'Roboto Mono']);
+ok(str_contains($css(), "--font-heading: 'Quicksand', "), 'mitgelieferte Schrift ist wählbar');
+ok(str_contains($css(), "--font-body: 'Roboto Mono', "), 'eigene Schrift für den Fließtext');
+is_same(cms_fonts_load()['assignments']['site_name'], 'Roboto Mono', 'nicht genannter Bereich bleibt');
+
+$before = [file_get_contents(CMS_FONTS_FILE), $css()];
+is_same(cms_fonts_assign(['heading' => '', 'body' => 'Gibt Es Nicht'])['code'] ?? null, 'unknown_font', 'unbekannte Schrift');
+is_same(cms_fonts_assign(['footer' => 'Quicksand'])['code'] ?? null, 'invalid_slot', 'unbekannter Bereich');
+is_same([file_get_contents(CMS_FONTS_FILE), $css()], $before, 'dabei wird auch kein Teil übernommen');
+
+cms_fonts_assign(['heading' => '', 'body' => '', 'site_name' => '']);
+ok(str_contains($css(), '@font-face') && !str_contains($css(), ':root') && !str_contains($css(), '.site-name'), 'aufgehobene Auswahl verschwindet aus dem CSS');
+cms_font_delete($mono['id']);
+
+cms_fonts_assign(['site_name' => 'Quicksand']);
+ok(str_contains($css(), '.site-name') && !str_contains($css(), '@font-face'), 'Auswahl ohne eigene Dateien erzeugt CSS');
+cms_fonts_assign(['site_name' => '']);
+ok(!is_file(CMS_FONTS_DIR . '/fonts.css'), 'ohne Auswahl wird fonts.css entfernt');
+
+group('Mitgelieferte Schriften passen zu style.css');
+$style_css = (string)file_get_contents($repo_root . '/assets/style.css');
+foreach (CMS_FONT_BUILTIN as $family) {
+    ok(str_contains($style_css, cms_font_stack($family) . ';'), $family . ': gleicher Wert wie in style.css');
+}
 
 // ─── Veränderte Datendatei ──────────────────────────────────────────────────
 
@@ -192,10 +221,10 @@ file_put_contents(CMS_FONTS_FILE, json_encode(['files' => [
     ['file' => "a.ttf\n"] + $good,
     ['family' => ['Array']] + $good,
     'kein Eintrag',
-], 'assignments' => ['heading' => ['Array']]]));
+], 'assignments' => ['heading' => ['Array'], 'body' => "x'; } a {", 'site_name' => 'Gut']]));
 $loaded = cms_fonts_load();
 is_same(array_column($loaded['files'], 'family'), ['Gut'], 'nur der gültige Eintrag bleibt');
-is_same($loaded['assignments'], cms_fonts_empty()['assignments'], 'ungültige Zuweisung wird leer');
+is_same($loaded['assignments'], ['heading' => '', 'body' => '', 'site_name' => 'Gut'], 'ungültige Zuweisungen werden leer');
 
 file_put_contents(CMS_FONTS_FILE, '{ kaputt');
 is_same(cms_fonts_load(), cms_fonts_empty(), 'beschädigte Datei liefert leeren Stand');

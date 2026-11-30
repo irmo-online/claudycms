@@ -751,6 +751,15 @@ function is_active(string $item_slug, string $current): bool {
     <link rel="stylesheet" href="<?= SITE_URL ?>/assets/style.css">
     <link rel="stylesheet" href="<?= SITE_URL ?>/assets/core.css">
     <?php
+    // Eigene Schriften und Schriftauswahl aus dem Admin (lib/fonts.php). Die
+    // Datei gibt es nur, wenn etwas darin steht. Der Zeitstempel sorgt dafür,
+    // dass eine neue Auswahl nicht am Browser-Cache hängen bleibt.
+    $fonts_css_time = @filemtime(__DIR__ . '/assets/user-fonts/fonts.css');
+    if ($fonts_css_time !== false):
+    ?>
+    <link rel="stylesheet" href="<?= SITE_URL ?>/assets/user-fonts/fonts.css?v=<?= $fonts_css_time ?>">
+    <?php endif; ?>
+    <?php
     // Nur einbinden, wenn die Datei existiert und tatsächlich Inhalt hat
     // (Abschnitt 4.2) — kein zusätzlicher Request/404 im
     // Normalfall ohne KI-Style-Anpassungen. Reihenfolge nach style.css/core.css, damit
