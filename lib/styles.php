@@ -27,7 +27,7 @@
  * das freie CSS liest (index.php), braucht beides nicht.
  *
  * Style-Änderungen wirken sofort auf die Live-Website, es gibt keinen
- * draft-ähnlichen Vorschau-Modus (Abschnitt 0 Punkt 9) — Backup +
+ * draft-ähnlichen Vorschau-Modus — Backup +
  * Undo (restore_styles) sind hier das komplette Sicherheitsnetz.
  *
  * HTTP-Zugriff auf diesen Ordner ist per lib/.htaccess gesperrt.
@@ -40,7 +40,7 @@ if (!defined('CMS_ENTRY')) {
 // ─── Konfiguration ────────────────────────────────────────────────────────────
 
 // Guard analog UPLOAD_DIR in lib/media.php: mcp.php kennt bisher keine eigene
-// Assets-Konstante, ein künftiges Admin-UI (Abschnitt 8) könnte sie
+// Assets-Konstante, ein künftiges Admin-UI könnte sie
 // vorher selbst setzen, ohne diese Datei anzufassen.
 if (!defined('CMS_STYLE_CSS_FILE')) {
     define('CMS_STYLE_CSS_FILE', dirname(__DIR__) . '/assets/style.css');
@@ -49,8 +49,7 @@ if (!defined('CMS_CUSTOM_CSS_FILE')) {
     define('CMS_CUSTOM_CSS_FILE', dirname(__DIR__) . '/assets/custom.css');
 }
 
-// Die zehn bekannten :root-Variablen (Abschnitt "v1.1" — Liste ist
-// bindend). update_styles lehnt jeden anderen Schlüssel ab, es entstehen nie
+// Die zehn bekannten :root-Variablen, eine feste Liste. update_styles lehnt jeden anderen Schlüssel ab, es entstehen nie
 // neue Variablen.
 if (!defined('CMS_STYLE_TOKEN_KEYS')) {
     define('CMS_STYLE_TOKEN_KEYS', [
@@ -73,7 +72,7 @@ if (!defined('CMS_STYLE_FONT_SLOTS')) {
 }
 
 // Aufbewahrung der Style-Vorversionen, identische Regel wie content/.history
-// (Abschnitt 6.3): letzte 20 behalten UND alles aelter als 90 Tage
+// letzte 20 behalten UND alles aelter als 90 Tage
 // entfernen — was zuerst greift.
 if (!defined('CMS_STYLE_HISTORY_KEEP')) {
     define('CMS_STYLE_HISTORY_KEEP', 20);
@@ -107,13 +106,12 @@ function cms_style_font_options(): array {
 
 /**
  * Prüft einen einzelnen Token-Wert auf Zeichen, die eine CSS-Deklaration
- * verlassen könnten (Abschnitt 4.4). Anders als bei
+ * verlassen könnten. Anders als bei
  * Frontmatter-Strings (cms_build_frontmatter()) wird hier abgelehnt statt
  * escaped — ein Farbwert mit Semikolon ist schlicht ungültig, es gibt keinen
  * sinnvollen escapten Fall.
  *
- * Zeilenumbrüche sind zusätzlich verboten, obwohl die Spec sie nicht
- * einzeln aufzählt: der :root-Block wird zeilenweise neu zusammengesetzt
+ * Zeilenumbrüche sind zusätzlich verboten: der :root-Block wird zeilenweise neu zusammengesetzt
  * (siehe cms_style_render_root_block()), ein eingeschleuster Umbruch würde
  * dort ohne Semikolon eine zusätzliche Deklarationszeile erzeugen.
  */
@@ -245,7 +243,7 @@ function cms_style_render_root_block(array $tokens): string {
 }
 
 /**
- * Ändert einzelne Design-Tokens (Abschnitt 5.2).
+ * Ändert einzelne Design-Tokens.
  *
  * $changes ist eine Teilmenge der bekannten Schlüssel, z.B.
  * ['--color-link' => '#0033aa']. Validiert wird alles VOR dem ersten
@@ -364,7 +362,7 @@ function cms_get_custom_css(): string {
 }
 
 /**
- * Prüft freies CSS auf externe Nachladevorgänge (Abschnitt 4.4):
+ * Prüft freies CSS auf externe Nachladevorgänge:
  * jede Form von @import sowie url(...) mit http://, https:// oder
  * protokollrelativem // davor. data: und relative Pfade (assets/..., wie bei
  * Content wird auch hier ../ abgelehnt) bleiben erlaubt.
@@ -383,7 +381,7 @@ function cms_custom_css_safe(string $css): bool {
 }
 
 /**
- * Überschreibt assets/custom.css vollständig (Abschnitt 5.4).
+ * Überschreibt assets/custom.css vollständig.
  *
  * Existiert die Datei noch nicht (erster Schreibzugriff überhaupt), entfällt
  * das Backup — es gibt keinen vorherigen Stand zu sichern, das ist kein
@@ -412,7 +410,7 @@ function cms_update_custom_css(string $css): array {
 // ─── Versionshistorie ────────────────────────────────────────────────────────
 //
 // Vorversionen liegen unter config/style-history/{tokens|custom-css}/
-// {zeitstempel}.css. Bewusst unter config/, nicht assets/ (Abschnitt 4.3):
+// {zeitstempel}.css. Bewusst unter config/, nicht assets/:
 // assets/ wird öffentlich ausgeliefert, eine Historie dort
 // bräuchte eine neue .htaccess-Sperre. config/ ist bereits vollständig
 // gesperrt (Require all denied, kein AllowOverride) und schon Vorbild für
@@ -420,7 +418,7 @@ function cms_update_custom_css(string $css): array {
 // als bei content/.history/ braucht es hier deshalb KEINE eigene .htaccess.
 //
 // $target ist 'tokens' oder 'custom_css' (so auch im Tool-Parameter von
-// restore_styles, Abschnitt 5.5); der Ordnername selbst heisst
+// restore_styles); der Ordnername selbst heisst
 // "custom-css" mit Bindestrich, analog zur Datei assets/custom.css.
 
 /** Wurzelverzeichnis der Style-Versionshistorie. */
@@ -545,7 +543,7 @@ function cms_style_history_list(string $target): array {
 /**
  * Räumt die Vorversionen eines Ziels auf: die neuesten $keep behalten UND
  * alles älter als $max_age entfernen — was zuerst greift. Identische Regel
- * wie cms_history_prune() in lib/content.php (Abschnitt 6.3).
+ * wie cms_history_prune() in lib/content.php.
  *
  * @return int Anzahl gelöschter Dateien.
  */
@@ -580,11 +578,11 @@ function cms_style_target_file(string $target): string|false {
 }
 
 /**
- * Stellt die jüngste Vorversion eines Ziels wieder her (Undo, Abschnitt 5.5)
+ * Stellt die jüngste Vorversion eines Ziels wieder her (Undo)
  * — der aktuelle Stand wird vorher selbst gesichert, damit auch ein Restore
  * umkehrbar bleibt, analog cms_history_restore().
  *
- * Bewusst bool statt eines Fehler-Arrays wie bei Seiten (Abschnitt 4.1):
+ * Bewusst bool statt eines Fehler-Arrays wie bei Seiten:
  * der Aufrufer (mcp.php) kennt bereits vorab über
  * cms_style_history_list(), ob überhaupt eine Vorversion existiert, und
  * formuliert die passende Fehlermeldung selbst — die zwei Ziele hier sind

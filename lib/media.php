@@ -4,8 +4,7 @@
  *
  * Analog zu lib/content.php: Bündelt die Validierungs- und Dateisystem-Logik
  * für assets/images/, die bisher inline in admin.php (action=images) steckte,
- * damit mcp.php sie ohne Doppelarbeit für die KI-Bildwerkzeuge nutzen kann
- * (Abschnitt 4.1).
+ * damit mcp.php sie ohne Doppelarbeit für die KI-Bildwerkzeuge nutzen kann.
  *
  *   - cms_list_images()              Auflisten
  *   - cms_validate_image_upload()    MIME-/Größen-/Inhaltsprüfung
@@ -20,7 +19,7 @@
  * Seiten-Logik und bindet lib/content.php deshalb bewusst nicht ein — beide
  * Dateien stehen unabhängig nebeneinander.
  *
- * Kein Backup/Undo für Bilder (Abschnitt 0 Punkt 7) — anders als
+ * Kein Backup/Undo für Bilder — anders als
  * bei Seiten gibt es hier keine content/.history/-Entsprechung.
  *
  * HTTP-Zugriff auf diesen Ordner ist per lib/.htaccess gesperrt.
@@ -78,7 +77,7 @@ function cms_media_error(string $code, string $message): array {
  * Prüft einen Dateinamen gegen die Bild-Whitelist und löst ihn zum absoluten
  * Pfad in UPLOAD_DIR auf, oder gibt false zurück.
  *
- * Zwei Ebenen (Abschnitt 4.2): die Regex lässt nur unverdächtige
+ * Zwei Ebenen: die Regex lässt nur unverdächtige
  * Zeichen und erlaubte Endungen durch, der realpath()-Vergleich fängt
  * zusätzlich Symlinks, die aus UPLOAD_DIR hinausführen — analog
  * cms_safe_path() in lib/content.php. Der Dateiname kommt nie ungeprüft aus
@@ -119,7 +118,7 @@ function cms_image_mime_type(string $path): string {
 /**
  * Alle hochgeladenen Bilder in assets/images/, alphabetisch nach Dateiname.
  * Entspricht list_uploaded_images() aus admin.php, um Metadaten ergänzt, die
- * das MCP-Tool list_images braucht (Abschnitt 5.1).
+ * das MCP-Tool list_images braucht.
  *
  * url ist bewusst der relative Pfad ("assets/images/…"), wie ihn auch
  * headerImage im Frontmatter erwartet — dieselbe Konvention wie im Rest des
@@ -185,9 +184,8 @@ function cms_image_end_marker_ok(string $data, string $mime): bool {
 /**
  * Prüft hochzuladende Bilddaten: Endungs-Whitelist, Größenlimit, echter
  * Bildinhalt. Identisch zu den Regeln, die bisher inline im Admin-Upload
- * steckten (Abschnitt 6.3) — nur der Transport ist neu: hier kommen die
- * Bytes bereits dekodiert an (Base64-Decoding ist Sache des Aufrufers,
- * siehe Abschnitt 5.3, Schritt 2).
+ * steckten — nur der Transport ist neu: hier kommen die
+ * Bytes bereits dekodiert an (Base64-Decoding ist Sache des Aufrufers).
  *
  * $max_size fehlt → MAX_UPLOAD_SIZE (admin.php, aus config/config.php), sonst
  * der Standardwert. mcp.php kann stattdessen den Wert aus seiner eigenen
@@ -265,7 +263,7 @@ function cms_validate_image_upload(string $filename, string $binary_data, ?int $
  * Macht aus einem beliebigen Dateinamen einen zulässigen: Basisname auf
  * [a-zA-Z0-9_-] reduziert, mehrfache Bindestriche zusammengefasst, Endung
  * kleingeschrieben unverändert angehängt. Identische Regel wie bisher im
- * Admin-Upload (Abschnitt 4.1).
+ * Admin-Upload.
  */
 function cms_sanitize_image_filename(string $original): string {
     $ext      = strtolower(pathinfo($original, PATHINFO_EXTENSION));
@@ -281,8 +279,7 @@ function cms_sanitize_image_filename(string $original): string {
 /**
  * Schreibt Bilddaten nach UPLOAD_DIR und gibt den tatsächlich verwendeten
  * Dateinamen zurück. Kollisionen werden wie bisher im Admin-Upload per
- * angehängtem Zähler gelöst (-1, -2, …), nie mit einem Fehler quittiert
- * (Abschnitt 5.3, Schritt 6).
+ * angehängtem Zähler gelöst (-1, -2, …), nie mit einem Fehler quittiert.
  *
  * Leerer Rückgabewert ('') bedeutet Fehlschlag (Verzeichnis nicht anlegbar
  * oder Schreibfehler) — der Aufrufer muss darauf prüfen.

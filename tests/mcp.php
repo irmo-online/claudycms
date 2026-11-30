@@ -104,7 +104,7 @@ function write_config(
         'ai_connector_token'     => $token_override ?? $token,
         'ai_publish_immediately' => $publish_immediately,
         // Klein gehalten (200 KB statt der 5-MB-Vorgabe aus
-        // config.example.php): der "zu gross"-Testfall (Abschnitt 6.3) muss
+        // config.example.php): der "zu gross"-Testfall muss
         // den Grössen-Check in cms_validate_image_upload() treffen,
         // nicht schon vorher an MCP_MAX_BODY (1-MB-Requestgrenze in mcp.php)
         // scheitern — Base64 blaeht die Bytes um ~1/3 auf.
@@ -213,9 +213,8 @@ function reset_rate_limits(): void {
 }
 
 /**
- * Setzt nur den allgemeinen Anfragen-Zähler pro IP zurück (Bucket "mcp",
- * Feature-PRD 6.6/Sicherheits-Härtung), nicht den Schreib-Zähler ("mcp_write",
- * Feature-PRD 6.6) — nötig, wenn innerhalb der Rate-Limits-Gruppe der
+ * Setzt nur den allgemeinen Anfragen-Zähler pro IP zurück (Bucket "mcp"),
+ * nicht den Schreib-Zähler ("mcp_write") — nötig, wenn innerhalb der Rate-Limits-Gruppe der
  * ausgeschöpfte Schreib-Zustand für weitere Prüfungen erhalten bleiben soll,
  * die Gruppe aber inzwischen mehr als 60 Requests gestellt hat (die drei
  * Redirect-Tools kamen als letzte hinzu und haben die Gruppe über die
@@ -610,8 +609,7 @@ $r     = rpc('tools/list');
 $tools = $r['json']['result']['tools'] ?? [];
 $names = array_column($tools, 'name');
 
-// Vier Bild-Tools zusätzlich zu den fünf Seiten-Tools aus Feature-PRD
-// Abschnitt 5. Dazu alle fünf Style-Tools, die zwei Landingpage-Tools und
+// Vier Bild-Tools zusätzlich zu den fünf Seiten-Tools. Dazu alle fünf Style-Tools, die zwei Landingpage-Tools und
 // die drei Redirect-Tools (301-Redirect-Verwaltung) sowie list_categories.
 is_same(count($tools), 20, 'zwanzig Tools werden angeboten');
 is_same(
@@ -996,7 +994,7 @@ reset_rate_limits();
 // 'tokens' garantiert eine Vorversion aus den Tests weiter unten).
 $r = call_tool('restore_styles', ['target' => 'tokens']);
 ok(tool_failed($r), 'restore_styles(tokens) ohne jede Vorversion -> isError');
-is_same(tool_text($r), 'Keine vorherige Version zum Wiederherstellen gefunden.', 'die Meldung ist die aus der Spec');
+is_same(tool_text($r), 'Keine vorherige Version zum Wiederherstellen gefunden.', 'die Meldung stimmt');
 
 $r = call_tool('get_styles');
 ok(!tool_failed($r), 'get_styles meldet keinen Fehler');
@@ -1504,7 +1502,7 @@ is_same(count(history_files('neue-seite')), 20, 'das Pruning haelt die Historie 
 // upload_image ist deaktiviert (siehe eigene Gruppe) und liefert daher immer
 // isError, unabhaengig vom Rate-Limit — kein sinnvoller Test hier mehr.
 // delete_image bleibt aktiv und teilt sich weiterhin den Zaehler mit den
-// Seiten-Tools (Abschnitt 6.1).
+// Seiten-Tools.
 $r = call_tool('delete_image', ['filename' => 'vorhanden.png']);
 ok(tool_failed($r), 'auch delete_image wird bei ausgeschoepftem Limit abgewiesen');
 is_same(image_file('vorhanden.png'), $png_bytes, 'die Fixture ist unangetastet');
@@ -1515,7 +1513,7 @@ ok(!tool_failed($r), 'list_images bleibt trotz ausgeschoepftem Schreib-Limit unb
 $r = call_tool('get_image', ['filename' => 'vorhanden.png']);
 ok(!tool_failed($r), 'get_image bleibt trotz ausgeschoepftem Schreib-Limit unbegrenzt');
 
-// Die drei Style-Schreib-Tools teilen sich denselben Zaehler (Abschnitt 6.1)
+// Die drei Style-Schreib-Tools teilen sich denselben Zaehler
 // — Vorversionen aus den Style-Tests weiter oben existieren
 // bereits, restore_styles(tokens) muss deshalb an der Tageslimit-Meldung
 // scheitern, nicht an "keine Historie".
@@ -1588,7 +1586,7 @@ is_same($statuses[60], 429, 'nach 60 Requests je Minute greift das Limit — auc
 // ── MCP-Rollen ──
 //
 // Ausführliche Login-/Benutzerverwaltungs-Abdeckung steht in tests/admin.php
-// (eigene Superlist-Unteraufgabe) — hier geht es nur um das, was mcp.php
+// — hier geht es nur um das, was mcp.php
 // selbst neu macht: tools/list gefiltert nach Rolle, Rechteprüfung bei jedem
 // einzelnen tools/call, gesperrte Nutzer werden abgewiesen.
 

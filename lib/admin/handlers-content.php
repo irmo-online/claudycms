@@ -25,7 +25,7 @@ if (!defined('CMS_ENTRY')) {
  */
 function editor_meta_from_post(): array {
     $meta = [];
-    // contentType/pageStyle (Abschnitt 4.5): ohne diese
+    // contentType/pageStyle: ohne diese
     // beiden Schlüssel würde das Backend eine per MCP angelegte
     // Landingpage beim ersten Speichern hier stillschweigend zurück
     // in eine kaputt gerenderte Markdown-Seite verwandeln (HTML liefe
@@ -175,7 +175,7 @@ function handle_delete_file(): HandlerResult {
 // erreichbar. Hier wird das Flag entfernt und die Seite geht live.
 //
 // Kein Backup nach content/.history/: es ändert sich kein Inhalt, nur die
-// Sichtbarkeit. Die Sicherung gehört laut PRD 6.3 zu KI- und API-Schreib-
+// Sichtbarkeit. Die Sicherung gehört zu KI- und API-Schreib-
 // zugriffen, nicht zu Aktionen im Admin-Backend.
 function handle_publish_file(): HandlerResult {
     $error = guard('content');
