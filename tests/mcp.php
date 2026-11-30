@@ -249,8 +249,11 @@ $server_handle = null;
 
 function start_server(string $docroot, int $port): void {
     global $server_handle;
+    // Ohne OPcache: die Tests schreiben config.php um, während der Server
+    // läuft. Mit Zwischenspeicher sähe er bis zu zwei Sekunden lang die alte
+    // Fassung, und opcache_invalidate() aus diesem Prozess erreicht ihn nicht.
     $cmd = sprintf(
-        '%s -S 127.0.0.1:%d -t %s %s',
+        '%s -d opcache.enable=0 -S 127.0.0.1:%d -t %s %s',
         escapeshellarg(PHP_BINARY),
         $port,
         escapeshellarg($docroot),
