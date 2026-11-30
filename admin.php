@@ -68,6 +68,9 @@ require_once __DIR__ . '/lib/categories.php';
 
 // Selbst hochgeladene Schriftarten. Braucht FontStyle aus lib/enums.php.
 require_once __DIR__ . '/lib/fonts.php';
+// Eine Schriftauswahl aus dem Admin landet in derselben Vorversions-Reihe wie
+// die Style-Änderungen der KI.
+require_once __DIR__ . '/lib/styles.php';
 require_once __DIR__ . '/lib/font-zip.php';
 
 // post_*(), guard(), cfg_update() — Helfer für die POST-Handler unten.

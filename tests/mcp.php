@@ -133,6 +133,7 @@ function build_webroot(string $repo_root, string $tmp_root): void {
     copy($repo_root . '/lib/content.php', $tmp_root . '/lib/content.php');
     copy($repo_root . '/lib/media.php', $tmp_root . '/lib/media.php');
     copy($repo_root . '/lib/styles.php', $tmp_root . '/lib/styles.php');
+    copy($repo_root . '/lib/fonts.php', $tmp_root . '/lib/fonts.php');
     // Vierter Fall desselben Musters (nach tests/admin.php zweimal und
     // tests/mcp.php selbst): eine neue lib/*.php muss hier eigens ergänzt
     // werden, sonst bricht das kopierte mcp.php mit Fatal Error ab, sobald
@@ -1022,7 +1023,9 @@ ok(str_contains(tool_text($r), 'Nicht erlaubter Font'), 'die Meldung nennt den G
 
 $r = call_tool('update_styles', ['--font-heading' => "'Quicksand', 'Helvetica Neue', Helvetica, Arial, sans-serif"]);
 ok(!tool_failed($r), 'der jeweils andere selbst gehostete Font ist erlaubt (gemeinsame Whitelist fuer beide Font-Variablen)');
-ok(str_contains(style_css_file(), "--font-heading: 'Quicksand', 'Helvetica Neue', Helvetica, Arial, sans-serif;"), 'der neue Font steht in style.css');
+ok(str_contains((string)file_get_contents($tmp_root . '/assets/user-fonts/fonts.css'), "--font-heading: 'Quicksand', 'Helvetica Neue', Helvetica, Arial, sans-serif;"), 'der neue Font steht in fonts.css');
+ok(str_contains(style_css_file(), "--font-heading: 'League Spartan',"), 'style.css bleibt bei einer reinen Schriftänderung unberührt');
+is_same(tool_json(call_tool('get_styles'))['--font-heading'] ?? null, "'Quicksand', 'Helvetica Neue', Helvetica, Arial, sans-serif", 'get_styles liefert die gewählte Schrift');
 is_same(count(style_history_files('tokens')), 2, 'die erfolgreiche Aenderung legt eine zweite Vorversion an');
 
 $r = call_tool('update_styles', ['--color-bg' => '#fff; } body { color: red']);
@@ -1155,6 +1158,81 @@ ok(!tool_failed($r), 'ein zweiter restore_styles(custom_css) macht den ersten Re
 is_same(custom_css_file(), '', 'die Datei ist wieder leer');
 
 // ── Redirects ──
+
+
+group('Style-Tools und die Schriftauswahl aus dem Admin');
+
+// Was sonst der Admin tut, hier direkt über die Bibliotheken des Wegwerf-Webroots.
+$as_admin = static function (string $code) use ($tmp_root, $repo_root): mixed {
+    $script = 'define("CMS_ENTRY", true); $root = ' . var_export($tmp_root, true) . ';'
+        . 'foreach (["enums","styles","fonts"] as $lib) require "$root/lib/$lib.php";'
+        . 'require ' . var_export($repo_root . '/tests/helpers/font-fixture.php', true) . ';'
+        . 'echo json_encode((function () { ' . $code . ' })());';
+    return json_decode((string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($script)), true);
+};
+$stack   = static fn(string $family): string => "'" . $family . "', 'Helvetica Neue', Helvetica, Arial, sans-serif";
+$current = static fn(string $key): ?string => tool_json(call_tool('get_styles'))[$key] ?? null;
+$font_schema = static function (): string {
+    foreach (rpc('tools/list')['json']['result']['tools'] ?? [] as $tool) {
+        if ($tool['name'] === 'update_styles') {
+            return $tool['inputSchema']['properties']['--font-body']['description'];
+        }
+    }
+    return '';
+};
+
+$r = call_tool('update_styles', ['--font-body' => $stack('Eigene Schrift')]);
+ok(tool_failed($r), 'nicht installierte Schrift wird abgewiesen');
+$added = $as_admin('return cms_font_add("Eigene Schrift", "400", "normal", "a.ttf", font_fixture("Eigene Schrift", 400));');
+ok($added['ok'] ?? false, 'Schrift wie im Admin installiert');
+ok(str_contains($font_schema(), $stack('Eigene Schrift')), 'tools/list nennt die installierte Schrift');
+$r = call_tool('update_styles', ['--font-body' => $stack('Eigene Schrift')]);
+ok(!tool_failed($r), 'update_styles nimmt die installierte Schrift an');
+is_same($as_admin('return cms_fonts_load()["assignments"]["body"];'), 'Eigene Schrift', 'der Admin sieht dieselbe Auswahl');
+call_tool('restore_styles', ['target' => 'tokens']);
+
+$heading_before = $current('--font-heading');
+$body_before    = $current('--font-body');
+ok($as_admin('return cms_style_assign_fonts(["body" => "Eigene Schrift", "site_name" => "Quicksand"]);')['ok'] ?? false, 'Auswahl wie im Admin');
+is_same($current('--font-body'), $stack('Eigene Schrift'), 'get_styles zeigt die Auswahl aus dem Admin');
+
+$r = call_tool('restore_styles', ['target' => 'tokens']);
+ok(!tool_failed($r), 'restore_styles nimmt die Auswahl aus dem Admin zurück');
+is_same($current('--font-body'), $body_before, 'Fließtext wie vorher');
+is_same($as_admin('return cms_fonts_load()["assignments"]["site_name"];'), 'Quicksand', 'der Seitenname bleibt');
+call_tool('restore_styles', ['target' => 'tokens']);
+is_same($current('--font-body'), $stack('Eigene Schrift'), 'ein zweiter Restore holt sie zurück');
+
+// Eine Farbänderung zurückzunehmen darf eine spätere Auswahl nicht anfassen,
+// solange die Farbänderung die letzte an den Tokens ist.
+call_tool('update_styles', ['--color-border' => '#123456']);
+$as_admin('return cms_style_assign_fonts(["site_name" => ""]);');
+call_tool('restore_styles', ['target' => 'tokens']);
+ok(!str_contains(style_css_file(), '#123456'), 'Farbe zurückgenommen');
+is_same($current('--font-body'), $stack('Eigene Schrift'), 'Schriftauswahl unberührt');
+
+$snapshots = count(style_history_files('tokens'));
+$as_admin('return cms_style_assign_fonts(["body" => "Eigene Schrift", "site_name" => "League Spartan"]);');
+is_same(count(style_history_files('tokens')), $snapshots, 'Seitenname oder unveränderte Auswahl legt keine Vorversion an');
+
+$r = call_tool('update_styles', ['--font-body' => $stack('Quicksand'), '--color-link' => '#abcdef']);
+ok(!tool_failed($r) && str_contains(style_css_file(), '#abcdef'), 'Schrift und Farbe gemeinsam');
+$as_admin('return cms_font_delete(' . var_export($added['font']['id'] ?? '', true) . ');');
+$r = call_tool('restore_styles', ['target' => 'tokens']);
+ok(!tool_failed($r) && str_contains(tool_text($r), 'Nicht mehr installiert') && str_contains(tool_text($r), 'Eigene Schrift'), 'Restore meldet die gelöschte Schrift');
+ok(!str_contains(style_css_file(), '#abcdef'), 'die Farbe ist trotzdem zurück');
+is_same($as_admin('return cms_fonts_load()["assignments"]["body"];'), '', 'für den Fließtext gilt wieder style.css');
+
+file_put_contents($tmp_root . '/config/fonts.json', '{ kaputt');
+$css_before = style_css_file();
+$snapshots  = count(style_history_files('tokens'));
+$r = call_tool('update_styles', ['--font-body' => $stack('Quicksand'), '--color-link' => '#fedcba']);
+ok(tool_failed($r), 'beschädigte fonts.json: Schriftänderung wird abgewiesen');
+is_same([style_css_file(), count(style_history_files('tokens'))], [$css_before, $snapshots], 'dann ändert sich auch sonst nichts');
+
+// Ausgangszustand für die folgenden Gruppen.
+@unlink($tmp_root . '/config/fonts.json');
+@unlink($tmp_root . '/assets/user-fonts/fonts.css');
 
 group('list_redirects, create_redirect, delete_redirect');
 

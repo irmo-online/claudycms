@@ -24,7 +24,7 @@ function handle_save_font_assignments(): HandlerResult {
             $changes[$slot] = post_str('font_slot_' . $slot);
         }
     }
-    $result = cms_fonts_assign($changes);
+    $result = cms_style_assign_fonts($changes);
     return $result['ok']
         ? HandlerResult::success('Schriftauswahl gespeichert.', 'fonts')
         : HandlerResult::failure($result['error'], 'fonts');
