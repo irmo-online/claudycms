@@ -1230,6 +1230,30 @@ $r = call_tool('update_styles', ['--font-body' => $stack('Quicksand'), '--color-
 ok(tool_failed($r), 'beschädigte fonts.json: Schriftänderung wird abgewiesen');
 is_same([style_css_file(), count(style_history_files('tokens'))], [$css_before, $snapshots], 'dann ändert sich auch sonst nichts');
 
+group('Style-Vorversionen: Reihenfolge innerhalb einer Sekunde');
+// In einem eigenen Ziel-Verzeichnis, die Token-Vorversionen bleiben unberührt.
+$order = $as_admin('
+    foreach (cms_style_history_list("custom_css") as $v) rename($v["file"], $v["file"] . ".weg");
+    $source = $GLOBALS["source"] = tempnam(sys_get_temp_dir(), "css");
+    $made = [];
+    do {
+        $start = date("Y-m-d_His");
+        foreach (cms_style_history_list("custom_css") as $v) unlink($v["file"]);
+        $made = [];
+        for ($i = 0; $i < 13; $i++) $made[] = cms_style_history_backup("custom_css", $source);
+    } while ($start !== date("Y-m-d_His"));
+    $newest = cms_style_history_list("custom_css")[0]["file"];
+    unlink($made[0]);
+    $next = cms_style_history_backup("custom_css", $source);
+    $after_gap = cms_style_history_list("custom_css")[0]["file"];
+    foreach (cms_style_history_list("custom_css") as $v) unlink($v["file"]);
+    foreach (glob(cms_style_history_dir("custom_css") . "/*.weg") as $f) rename($f, substr($f, 0, -4));
+    unlink($source);
+    return [$newest === end($made), $after_gap === $next];
+');
+is_same($order[0] ?? null, true, 'die zuletzt angelegte von 13 gilt als neueste');
+is_same($order[1] ?? null, true, 'auch nach einer frei gewordenen Nummer');
+
 // Ausgangszustand für die folgenden Gruppen.
 @unlink($tmp_root . '/config/fonts.json');
 @unlink($tmp_root . '/assets/user-fonts/fonts.css');

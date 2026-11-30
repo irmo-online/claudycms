@@ -459,13 +459,15 @@ function cms_style_history_backup(string $target, string $file): string|false {
         return false;
     }
 
-    // Sekundengenauer Stempel, Suffix bei Kollision — identisches Muster wie
-    // cms_history_backup(), sortiert lexikografisch weiterhin chronologisch.
-    $stamp  = date('Y-m-d_His');
-    $target_file = $dir . '/' . $stamp . '.css';
-    for ($i = 1; $i < 100 && file_exists($target_file); $i++) {
-        $target_file = $dir . '/' . $stamp . '-' . $i . '.css';
+    // Sekundengenauer Stempel, ab der zweiten Sicherung je Sekunde mit Nummer.
+    // Die Nummer zählt immer über die höchste vorhandene hinaus: eine beim
+    // Aufräumen frei gewordene würde die neue Sicherung als alt einsortieren.
+    $stamp = date('Y-m-d_His');
+    $last  = -1;
+    foreach (glob($dir . '/' . $stamp . '*.css') ?: [] as $existing) {
+        $last = max($last, cms_style_history_order(basename($existing, '.css'))[1]);
     }
+    $target_file = $dir . '/' . $stamp . ($last < 0 ? '' : '-' . ($last + 1)) . '.css';
     if (file_exists($target_file) || !@copy($file, $target_file)) {
         return false;
     }
@@ -503,6 +505,18 @@ function cms_style_history_remove(string $backup): bool {
 }
 
 /**
+ * Sortierschlüssel einer Vorversion: Zeitstempel und Nummer. Ein reiner
+ * Textvergleich hielte "…-10" für älter als "…-2".
+ *
+ * @return array{0: string, 1: int}
+ */
+function cms_style_history_order(string $stamp): array {
+    return preg_match('/^(\d{4}-\d{2}-\d{2}_\d{6})(?:-(\d+))?\z/', $stamp, $m) === 1
+        ? [$m[1], (int)($m[2] ?? 0)]
+        : [$stamp, 0];
+}
+
+/**
  * Vorversionen eines Ziels, neueste zuerst.
  *
  * @return list<array{stamp: string, file: string, time: int, size: int}>
@@ -523,7 +537,8 @@ function cms_style_history_list(string $target): array {
         ];
     }
 
-    usort($versions, static fn(array $a, array $b): int => strcmp($b['stamp'], $a['stamp']));
+    usort($versions, static fn(array $a, array $b): int =>
+        cms_style_history_order($b['stamp']) <=> cms_style_history_order($a['stamp']));
     return $versions;
 }
 
