@@ -21,6 +21,8 @@ if (trim((string)($font_cfg['site_logo'] ?? '')) !== ''
     && LogoDisplay::tryFrom((string)($font_cfg['site_logo_display'] ?? '')) !== LogoDisplay::LogoUndTitel) {
     $font_slots['site_name'][2] = 'Zurzeit ohne Wirkung: Im Header steht nur das Logo, kein Seitenname.';
 }
+// Der kleinste Wert zählt: eigene Grenze oder eine der beiden aus der php.ini.
+$font_zip_limit = min(array_filter([CMS_FONT_ZIP_MAX_SIZE, admin_ini_bytes('upload_max_filesize'), admin_ini_bytes('post_max_size')]));
 // Nach einem Fehler bleiben die Textfelder gefüllt. Die Datei muss neu gewählt
 // werden, das lässt der Browser nicht anders zu.
 $font_form = static fn(string $key, string $default = ''): string => $error !== '' ? post_str($key, $default) : $default;
@@ -52,7 +54,26 @@ $font_form = static fn(string $key, string $default = ''): string => $error !== 
     </div>
 
     <div class="settings-section mt-section">
-        <h2>Schriftdatei hochladen</h2>
+        <h2>ZIP von Google Fonts importieren</h2>
+        <?php if (!class_exists('ZipArchive')): ?>
+            <p class="settings-hint">Auf diesem Server fehlt die PHP-Erweiterung „zip“. Lade die Schriftdateien unten einzeln hoch.</p>
+        <?php else: ?>
+            <p class="settings-hint">
+                Lade die ZIP so hoch, wie du sie heruntergeladen hast, auch mit mehreren Schriften. Name, Stärke und Stil
+                werden aus den Dateien gelesen, die Lizenz wird mitgespeichert. Gibt es variable Dateien, werden nur diese
+                übernommen. Dieser Server nimmt bis <strong><?= e(number_format($font_zip_limit / 1048576, 1, ',', '.')) ?> MB</strong> an.
+                Ist deine ZIP größer, lade weniger Schriften auf einmal herunter oder die Dateien einzeln hoch.
+            </p>
+            <form method="post" enctype="multipart/form-data" class="upload-form">
+                <?= csrf_field() ?>
+                <input type="file" name="font_zip" accept=".zip" aria-label="ZIP-Datei mit Schriften" required>
+                <button type="submit" name="upload_font_zip" class="btn btn-primary btn-sm">Importieren</button>
+            </form>
+        <?php endif; ?>
+    </div>
+
+    <div class="settings-section mt-section">
+        <h2>Einzelne Schriftdatei hochladen</h2>
         <p class="settings-hint">
             Erlaubt sind .woff2 und .ttf bis <?= CMS_FONT_MAX_SIZE / 1048576 ?> MB. TTF-Dateien sind meist deutlich
             größer, .woff2 lädt deshalb schneller. Jede Datei ist ein Schnitt, Dateien mit demselben Namen bilden eine
@@ -97,7 +118,7 @@ $font_form = static fn(string $key, string $default = ''): string => $error !== 
             <p class="settings-hint">Noch keine eigenen Schriften installiert.</p>
         <?php endif; ?>
         <?php foreach ($font_families as $family => $cuts): ?>
-            <div class="file-list file-list-flat">
+            <div class="file-list file-list-flat mt-small">
                 <?php foreach ($cuts as $cut): ?>
                     <div class="file-item">
                         <div class="file-item-name"><?= e((string)$family) ?></div>
@@ -117,5 +138,11 @@ $font_form = static fn(string $key, string $default = ''): string => $error !== 
                     </div>
                 <?php endforeach; ?>
             </div>
+            <?php $font_license = (string)current(array_filter(array_column($cuts, 'license'))); ?>
+            <?php if ($font_license !== ''): ?>
+                <p class="settings-hint">
+                    <a href="<?= e(SITE_URL) ?>/assets/user-fonts/<?= e($font_license) ?>" target="_blank" rel="noopener">Lizenz von <?= e((string)$family) ?></a>
+                </p>
+            <?php endif; ?>
         <?php endforeach; ?>
     </div>

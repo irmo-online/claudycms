@@ -5,7 +5,8 @@
  * Aufruf:  php tests/fonts.php
  * Rückgabe: Exit-Code 0 = alles grün, 1 = mindestens ein Fehlschlag.
  *
- * Prüft Eingaben, Dateiprüfung, Speichern, Löschen, Auswahl und das erzeugte CSS.
+ * Prüft Eingaben, Dateiprüfung, Speichern, Löschen, Auswahl, das erzeugte CSS
+ * und den ZIP-Import (braucht die PHP-Erweiterung zip).
  * Der Weg über das Admin-Formular liegt in tests/admin.php.
  */
 
@@ -22,6 +23,8 @@ define('CMS_FONTS_FILE', $tmp_dir . '/config/fonts.json');
 
 require_once $repo_root . '/lib/enums.php';
 require_once $repo_root . '/lib/fonts.php';
+require_once $repo_root . '/lib/font-zip.php';
+require __DIR__ . '/helpers/font-fixture.php';
 
 // ─── Mini-Testhelfer ────────────────────────────────────────────────────────
 
@@ -208,10 +211,139 @@ foreach (CMS_FONT_BUILTIN as $family) {
     ok(str_contains($style_css, cms_font_stack($family) . ';'), $family . ': gleicher Wert wie in style.css');
 }
 
+// ─── Angaben aus der Datei ──────────────────────────────────────────────────
+
+group('Angaben aus der TTF');
+is_same(cms_font_ttf_info(font_fixture('Meine Schrift', 400), 'x.ttf'),
+    ['family' => 'Meine Schrift', 'style' => 'normal', 'weight' => '400', 'variable' => false], 'Familie, Stil, Stärke');
+is_same(cms_font_ttf_info(font_fixture('A', 400, true), 'A-Italic.ttf')['style'], 'italic', 'kursiv');
+is_same(cms_font_ttf_info(font_fixture('A', 300, false, [100, 700]), 'x.ttf')['weight'], '100 700', 'variabler Bereich statt Standardwert');
+is_same(cms_font_ttf_info(font_fixture('A', 250), 'A-Thin.ttf')['weight'], '100', 'Thin aus dem Dateinamen');
+is_same(cms_font_ttf_info(font_fixture('A', 250), 'A-ExtraLightItalic.ttf')['weight'], '200', 'ExtraLightItalic aus dem Dateinamen');
+is_same(cms_font_ttf_info(font_fixture('A', 350), 'ohne-zusatz.ttf')['weight'], '350', 'sonst die gespeicherte Zahl');
+is_same(cms_font_ttf_info(fake_ttf(), 'x.ttf'), null, 'ohne Namen nicht lesbar');
+// Beliebig verfälschte Bytes dürfen weder Warnungen noch Fehler auslösen.
+set_error_handler(static function (int $no, string $msg): never { throw new ErrorException($msg); });
+$source = font_fixture('Fuzz', 400, false, [100, 700]);
+mt_srand(218);
+$crashed = 0;
+for ($i = 0; $i < 3000; $i++) {
+    $broken = $source;
+    for ($j = 0; $j < 4; $j++) {
+        $broken[mt_rand(0, strlen($broken) - 1)] = chr(mt_rand(0, 255));
+    }
+    try {
+        cms_font_ttf_info($broken, 'x.ttf');
+    } catch (Throwable) {
+        $crashed++;
+    }
+}
+restore_error_handler();
+is_same($crashed, 0, '3000 verfälschte Dateien ohne Warnung oder Fehler');
+
+// ─── ZIP-Import ─────────────────────────────────────────────────────────────
+
+/** @param array<string, string> $entries Pfad in der ZIP => Inhalt */
+$make_zip = static function (array $entries) use ($tmp_dir): string {
+    $path = $tmp_dir . '/import.zip';
+    $zip  = new ZipArchive();
+    $zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    foreach ($entries as $name => $content) {
+        $zip->addFromString($name, $content);
+    }
+    $zip->close();
+    return $path;
+};
+$reset = static function () use ($tmp_dir): void {
+    cleanup($tmp_dir);
+    mkdir($tmp_dir, 0777, true);
+};
+
+group('ZIP mit mehreren Familien');
+$reset();
+$result = cms_font_zip_import($make_zip([
+    'Mit_Variable/OFL.txt'                     => 'Lizenz A',
+    'Mit_Variable/README.txt'                  => 'egal',
+    'Mit_Variable/A-VariableFont_wght.ttf'     => font_fixture('Familie A', 300, false, [300, 800]),
+    'Mit_Variable/static/A-Regular.ttf'        => font_fixture('Familie A', 400),
+    'Mit_Variable/static/A-Bold.ttf'           => font_fixture('Familie A', 700),
+    // Kursiv gibt es nur als Einzelschnitt: er muss mitkommen.
+    'Mit_Variable/static/A-Italic.ttf'         => font_fixture('Familie A', 400, true),
+    // Andere Familie ohne variable Datei.
+    'Nur_Statisch/LICENSE.txt'                 => 'Lizenz B',
+    'Nur_Statisch/static/B-Thin.ttf'           => font_fixture('Familie B', 250),
+    'Nur_Statisch/static/B-ExtraLight.ttf'     => font_fixture('Familie B', 250),
+    '__MACOSX/Nur_Statisch/._B-Thin.ttf'       => 'Verwaltungsdaten',
+]));
+is_same($result['imported'] ?? null, ['Familie A' => 2, 'Familie B' => 2], 'je Familie die nötigen Dateien');
+is_same($result['covered'] ?? null, 2, 'gedeckte Einzelschnitte übergangen');
+is_same($result['problems'] ?? null, [], 'keine Probleme');
+$families = cms_font_families(cms_fonts_load()['files']);
+is_same(array_column($families['Familie A'], 'weight'), ['300 800', '400'], 'variable normal, statisch kursiv');
+is_same(array_column($families['Familie B'], 'weight'), ['100', '200'], 'Thin und ExtraLight getrennt');
+foreach (['Familie A' => 'Lizenz A', 'Familie B' => 'Lizenz B'] as $family => $text) {
+    $names = array_unique(array_column($families[$family], 'license'));
+    ok(count($names) === 1 && file_get_contents(CMS_FONTS_DIR . '/' . $names[0]) === $text, $family . ': eine gemeinsame Lizenzdatei');
+}
+$a = $families['Familie A'];
+cms_font_delete($a[0]['id']);
+ok(is_file(CMS_FONTS_DIR . '/' . $a[0]['license']), 'Lizenz bleibt, solange die Familie Dateien hat');
+cms_font_delete($a[1]['id']);
+ok(!is_file(CMS_FONTS_DIR . '/' . $a[0]['license']), 'mit der letzten Datei geht auch die Lizenz');
+
+group('ZIP mit einer Familie ohne Ordner');
+$reset();
+$single = [
+    'OFL.txt'            => 'Lizenz',
+    'C-VariableFont.ttf' => font_fixture('Familie C', 400, false, [100, 900]),
+    'static/C-Bold.ttf'  => font_fixture('Familie C', 700),
+];
+$result = cms_font_zip_import($make_zip($single));
+is_same([$result['imported'] ?? null, $result['covered'] ?? null], [['Familie C' => 1], 1], 'static/ im Wurzelverzeichnis zugeordnet');
+ok(cms_fonts_load()['files'][0]['license'] !== '', 'Lizenz zugeordnet');
+$result = cms_font_zip_import($make_zip($single));
+is_same([$result['imported'] ?? null, $result['existing'] ?? null], [[], 1], 'erneuter Import ersetzt nichts');
+is_same(count(font_files()), 2, 'eine Schrift- und eine Lizenzdatei');
+
+group('ZIP mit Problemen');
+$reset();
+$result = cms_font_zip_import($make_zip([
+    'gut.ttf'                 => font_fixture('Gut', 400),
+    'kaputt.ttf'              => 'keine Schrift',
+    'gross.ttf'               => str_repeat('x', CMS_FONT_MAX_SIZE + 1),
+    'web.woff2'               => $woff2,
+    'quicksand.ttf'           => font_fixture('Quicksand', 400),
+    'injektion.ttf'           => font_fixture("x'; } a {", 400),
+    '../../ausbruch.php'      => '<?php',
+    '../../ausbruch-OFL.ttf'  => font_fixture('Pfad', 400),
+]));
+is_same($result['imported'] ?? null, ['Gut' => 1, 'Pfad' => 1], 'brauchbare Dateien kommen durch');
+is_same(count($result['problems'] ?? []), 5, 'jede andere Schriftdatei wird gemeldet');
+ok(!is_file(dirname($tmp_dir) . '/ausbruch.php') && !is_file($tmp_dir . '/ausbruch.php'), 'Pfade aus der ZIP werden nicht verwendet');
+is_same(cms_font_zip_import($make_zip(['README.txt' => 'x']))['code'] ?? null, 'no_fonts', 'ZIP ohne Schrift');
+file_put_contents($tmp_dir . '/kein.zip', 'kein Archiv');
+is_same(cms_font_zip_import($tmp_dir . '/kein.zip')['code'] ?? null, 'invalid_zip', 'keine ZIP');
+$many = [];
+for ($i = 1; $i <= CMS_FONT_ZIP_MAX_FILES + 1; $i++) {
+    $many["f$i.ttf"] = font_fixture('Viele', $i);
+}
+$reset();
+is_same(cms_font_zip_import($make_zip($many))['code'] ?? null, 'too_many', 'zu viele Schriftdateien');
+is_same(cms_fonts_load()['files'], [], 'dann wird nichts importiert');
+$many = [];
+for ($i = 0; $i <= CMS_FONT_ZIP_MAX_ENTRIES; $i++) {
+    $many["d$i.txt"] = 'x';
+}
+is_same(cms_font_zip_import($make_zip($many))['code'] ?? null, 'too_many', 'zu viele Einträge');
+$reset();
+
 // ─── Veränderte Datendatei ──────────────────────────────────────────────────
 
 group('Von Hand veränderte oder beschädigte Daten');
-$good = ['id' => '1', 'family' => 'Gut', 'weight' => '400', 'style' => 'normal', 'file' => 'gut.ttf'];
+$good = ['id' => '1', 'family' => 'Gut', 'weight' => '400', 'style' => 'normal', 'file' => 'gut.ttf', 'license' => '../config.php'];
+if (!is_dir(dirname(CMS_FONTS_FILE))) {
+    mkdir(dirname(CMS_FONTS_FILE), 0777, true);
+}
 file_put_contents(CMS_FONTS_FILE, json_encode(['files' => [
     $good,
     ['family' => "x'; } body { display:none } a {"] + $good,
@@ -224,6 +356,7 @@ file_put_contents(CMS_FONTS_FILE, json_encode(['files' => [
 ], 'assignments' => ['heading' => ['Array'], 'body' => "x'; } a {", 'site_name' => 'Gut']]));
 $loaded = cms_fonts_load();
 is_same(array_column($loaded['files'], 'family'), ['Gut'], 'nur der gültige Eintrag bleibt');
+is_same($loaded['files'][0]['license'], '', 'fremder Lizenzpfad wird verworfen');
 is_same($loaded['assignments'], ['heading' => '', 'body' => '', 'site_name' => 'Gut'], 'ungültige Zuweisungen werden leer');
 
 file_put_contents(CMS_FONTS_FILE, '{ kaputt');

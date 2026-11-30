@@ -9,8 +9,10 @@ declare(strict_types=1);
  * bindet fonts.css ein, sobald es die Datei gibt. Die Schriftdaten stehen in
  * config/fonts.json:
  *
- *   files       Einträge {id, family, weight, style, file, size, created_at}.
- *               Dateien mit gleichem family-Wert bilden eine Familie.
+ *   files       Einträge {id, family, weight, style, file, license, size,
+ *               created_at}. Dateien mit gleichem family-Wert bilden eine
+ *               Familie. license ist der Dateiname des Lizenztexts, den die
+ *               Familie teilt, oder ''.
  *   assignments Familie je Bereich (CMS_FONT_SLOTS), '' = keine Auswahl. Dann
  *               gilt, was assets/style.css vorgibt.
  *
@@ -189,12 +191,14 @@ function cms_fonts_normalize(array $data): array {
             || preg_match('/^[a-z0-9-]+\.(woff2|ttf)\z/', $entry['file']) !== 1) {
             continue;
         }
+        $license = $entry['license'] ?? '';
         $out['files'][] = [
             'id'         => $entry['id'],
             'family'     => $entry['family'],
             'weight'     => $entry['weight'],
             'style'      => $entry['style'],
             'file'       => $entry['file'],
+            'license'    => is_string($license) && preg_match('/^license-[a-z0-9-]+\.txt\z/', $license) === 1 ? $license : '',
             'size'       => (int)($entry['size'] ?? 0),
             'created_at' => (string)($entry['created_at'] ?? ''),
         ];
@@ -360,11 +364,13 @@ function cms_fonts_ensure_dir(): bool {
 
 /**
  * Speichert eine Schriftdatei. Der Dateiname wird hier erzeugt, der
- * Originalname dient nur zur Bestimmung der Endung.
+ * Originalname dient nur zur Bestimmung der Endung. Ein mitgegebener
+ * Lizenztext wird einmal je Familie neben den Schriften abgelegt, damit er mit
+ * den ausgelieferten Dateien zusammenbleibt.
  *
  * @return array{ok: true, font: array}|array{ok: false, code: string, error: string}
  */
-function cms_font_add(string $family, string $weight, string $style, string $original_name, string $data): array {
+function cms_font_add(string $family, string $weight, string $style, string $original_name, string $data, string $license_text = ''): array {
     $name = cms_font_family_name($family);
     if ($name === null) {
         return cms_fonts_error('invalid_family', 'Ungültiger Schriftname. Erlaubt sind bis zu ' . CMS_FONT_NAME_MAX
@@ -384,32 +390,49 @@ function cms_font_add(string $family, string $weight, string $style, string $ori
     }
 
     $font    = null;
-    $created = null;
-    $result  = cms_fonts_update(static function (array $state) use ($name, $weight_css, $style, $check, $data, &$font, &$created): array {
+    $created = [];
+    $result  = cms_fonts_update(static function (array $state) use ($name, $weight_css, $style, $check, $data, $license_text, &$font, &$created): array {
+        $license = '';
         foreach ($state['files'] as $existing) {
             if (strcasecmp($existing['family'], $name) !== 0) {
                 continue;
             }
             // Die Schreibweise der vorhandenen Familie gilt, sonst entstünden
             // "Roboto Mono" und "roboto mono" nebeneinander.
-            $name = $existing['family'];
+            $name    = $existing['family'];
+            $license = $existing['license'] !== '' ? $existing['license'] : $license;
             if ($existing['weight'] === $weight_css && $existing['style'] === $style) {
                 return cms_fonts_error('duplicate', 'Für „' . $name . '“ gibt es diese Kombination aus Stärke und Stil schon. Lösche zuerst die vorhandene Datei.');
             }
         }
         $id   = bin2hex(random_bytes(8));
-        $file = trim((string)preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-')
-            . '-' . str_replace(' ', '-', $weight_css) . '-' . $style . '-' . $id . '.' . $check['ext'];
+        $slug = trim((string)preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-');
+        $file = $slug . '-' . str_replace(' ', '-', $weight_css) . '-' . $style . '-' . $id . '.' . $check['ext'];
         if (!cms_fonts_ensure_dir() || @file_put_contents(CMS_FONTS_DIR . '/' . $file, $data, LOCK_EX) !== strlen($data)) {
             return cms_fonts_error('write_failed', 'Die Schriftdatei lässt sich nicht speichern. Prüfe die Schreibrechte auf assets/user-fonts/.');
         }
-        $created = CMS_FONTS_DIR . '/' . $file;
+        $created[] = CMS_FONTS_DIR . '/' . $file;
+        if ($license === '' && trim($license_text) !== '') {
+            $license = 'license-' . $slug . '-' . $id . '.txt';
+            if (@file_put_contents(CMS_FONTS_DIR . '/' . $license, $license_text, LOCK_EX) !== strlen($license_text)) {
+                return cms_fonts_error('write_failed', 'Der Lizenztext lässt sich nicht speichern. Prüfe die Schreibrechte auf assets/user-fonts/.');
+            }
+            $created[] = CMS_FONTS_DIR . '/' . $license;
+            // Auch schon vorhandene Dateien der Familie verweisen darauf.
+            foreach ($state['files'] as &$sibling) {
+                if ($sibling['family'] === $name) {
+                    $sibling['license'] = $license;
+                }
+            }
+            unset($sibling);
+        }
         $font = [
             'id'         => $id,
             'family'     => $name,
             'weight'     => $weight_css,
             'style'      => $style,
             'file'       => $file,
+            'license'    => $license,
             'size'       => strlen($data),
             'created_at' => date('c'),
         ];
@@ -418,8 +441,8 @@ function cms_font_add(string $family, string $weight, string $style, string $ori
     });
 
     if (!$result['ok']) {
-        if ($created !== null) {
-            @unlink($created);
+        foreach ($created as $path) {
+            @unlink($path);
         }
         return $result;
     }
@@ -433,8 +456,9 @@ function cms_font_add(string $family, string $weight, string $style, string $ori
  * @return array{ok: true, font: array}|array{ok: false, code: string, error: string}
  */
 function cms_font_delete(string $id): array {
-    $font   = null;
-    $result = cms_fonts_update(static function (array $state) use ($id, &$font): array {
+    $font           = null;
+    $license_unused = false;
+    $result         = cms_fonts_update(static function (array $state) use ($id, &$font, &$license_unused): array {
         $remaining = [];
         foreach ($state['files'] as $entry) {
             if ($entry['id'] === $id) {
@@ -450,6 +474,7 @@ function cms_font_delete(string $id): array {
             && !in_array($font['family'], array_column($remaining, 'family'), true)) {
             return cms_fonts_error('in_use', '„' . $font['family'] . '“ wird noch verwendet. Wähle dort zuerst eine andere Schrift.');
         }
+        $license_unused = $font['license'] !== '' && !in_array($font['license'], array_column($remaining, 'license'), true);
         $state['files'] = $remaining;
         return $state;
     });
@@ -460,6 +485,9 @@ function cms_font_delete(string $id): array {
     // Erst nach dem Speichern löschen: sonst könnte ein Eintrag auf eine
     // fehlende Datei zeigen.
     @unlink(CMS_FONTS_DIR . '/' . $font['file']);
+    if ($license_unused) {
+        @unlink(CMS_FONTS_DIR . '/' . $font['license']);
+    }
     return ['ok' => true, 'font' => $font];
 }
 

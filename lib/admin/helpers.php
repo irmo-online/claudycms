@@ -10,6 +10,8 @@ declare(strict_types=1);
  *   - fail_403()                             Abbruch mit 403
  *   - guard()                                Rolle + CSRF in einem Aufruf
  *   - cfg_update()                           Config laden, ändern, speichern
+ *   - admin_ini_bytes()                      Größenangabe aus der php.ini
+ *   - admin_post_too_large_error()           Meldung bei verworfenem POST
  *
  * Braucht require_role() und verify_csrf() aus lib/admin/auth.php sowie
  * load_config()/save_config() — erst zur Laufzeit, die Reihenfolge der
@@ -103,4 +105,25 @@ function cfg_update(callable $mutate): ?string {
         return $result;
     }
     return save_config($result) ? null : ADMIN_CONFIG_SAVE_ERROR;
+}
+
+// ─── Upload-Grenzen ─────────────────────────────────────────────────────────
+
+/** "8M" → Bytes. 0 heißt in der php.ini: keine Grenze. */
+function admin_ini_bytes(string $setting): int {
+    $value  = trim((string)ini_get($setting));
+    $factor = ['k' => 1024, 'm' => 1024 ** 2, 'g' => 1024 ** 3][strtolower(substr($value, -1))] ?? 1;
+    return (int)$value * $factor;
+}
+
+/**
+ * Ist eine Anfrage größer als post_max_size, verwirft PHP $_POST und $_FILES.
+ * Kein Handler läuft dann, ohne diese Meldung passierte scheinbar nichts.
+ */
+function admin_post_too_large_error(): string {
+    $limit = admin_ini_bytes('post_max_size');
+    $sent  = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+    return ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $_POST === [] && $limit > 0 && $sent > $limit
+        ? 'Der Upload ist größer, als der Server annimmt (post_max_size ' . ini_get('post_max_size') . '). Es wurde nichts gespeichert.'
+        : '';
 }

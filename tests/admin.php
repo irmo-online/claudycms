@@ -92,6 +92,13 @@ function cleanup(string $dir): void {
     @rmdir($dir);
 }
 
+require __DIR__ . '/helpers/font-fixture.php';
+
+function ini_parse_bytes_for_test(string $value): int {
+    $factor = ['k' => 1024, 'm' => 1024 ** 2, 'g' => 1024 ** 3][strtolower(substr($value, -1))] ?? 1;
+    return (int)$value * $factor;
+}
+
 // ─── Wegwerf-Webroot aufbauen ───────────────────────────────────────────────
 
 /** Schreibt eine Datei und legt fehlende Ordner an. */
@@ -140,6 +147,7 @@ function build_webroot(string $repo_root, string $tmp_root, string $password, in
     copy($repo_root . '/lib/categories.php', $tmp_root . '/lib/categories.php');
     // Eigene Schriften — admin.php bindet lib/fonts.php zwingend ein.
     copy($repo_root . '/lib/fonts.php', $tmp_root . '/lib/fonts.php');
+    copy($repo_root . '/lib/font-zip.php', $tmp_root . '/lib/font-zip.php');
     // Erweiterungs-Haken — index.php bindet lib/extensions.php zwingend ein.
     copy($repo_root . '/lib/extensions.php', $tmp_root . '/lib/extensions.php');
     // Handler-Helfer (guard(), post_*(), cfg_update()) — admin.php bindet
@@ -1139,14 +1147,14 @@ group('Tab "Schriften"');
 $cookie = $creator_session_cookie;
 $creator_home_check = request('GET', '/admin.php')['body'];
 is_same(request('GET', '/admin.php?action=fonts')['status'], 403, 'Direktaufruf von action=fonts durch Content Creator liefert 403');
-foreach (['save_font_assignments', 'upload_font', 'delete_font'] as $font_key) {
+foreach (['save_font_assignments', 'upload_font', 'upload_font_zip', 'delete_font'] as $font_key) {
     $r = request('POST', '/admin.php', ['csrf_token' => csrf_from($creator_home_check), $font_key => '1']);
     is_same($r['status'], 403, 'POST ' . $font_key . ' durch Content Creator liefert 403');
 }
 $cookie = $admin_cookie;
 
 $fonts_page = request('GET', '/admin.php?action=fonts')['body'];
-ok(str_contains($fonts_page, 'Schriftdatei hochladen'), 'Admin sieht den Tab "Schriften"');
+ok(str_contains($fonts_page, 'Einzelne Schriftdatei hochladen'), 'Admin sieht den Tab "Schriften"');
 ok(str_contains($fonts_page, 'Noch keine eigenen Schriften installiert'), 'Liste ist anfangs leer');
 $fonts_csrf = csrf_from($fonts_page);
 $font_bytes = (string)file_get_contents($repo_root . '/assets/fonts/quicksand-latin-400-normal.woff2');
@@ -1208,6 +1216,39 @@ $r = request('POST', '/admin.php', ['csrf_token' => $fonts_csrf, 'font_id' => $f
 ok(str_contains($r['body'], 'Schriftdatei gelöscht.'), 'Löschen meldet Erfolg');
 is_same(glob($tmp_root . '/assets/user-fonts/*.woff2'), [], 'Datei ist entfernt');
 ok(!str_contains(request('GET', '/home')['body'], 'user-fonts'), 'ohne Schriften bindet das Frontend nichts ein');
+
+group('Tab "Schriften": ZIP-Import');
+$zip_path = $tmp_root . '/fonts-test.zip';
+$zip = new ZipArchive();
+$zip->open($zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$zip->addFromString('OFL.txt', 'Lizenztext der Testschrift');
+$zip->addFromString('ZipSchrift-VariableFont_wght.ttf', font_fixture('Zip Schrift', 400, false, [100, 700]));
+$zip->addFromString('static/ZipSchrift-Bold.ttf', font_fixture('Zip Schrift', 700));
+$zip->close();
+$zip_upload = ['font_zip' => ['name' => 'Zip_Schrift.zip', 'type' => 'application/zip', 'data' => (string)file_get_contents($zip_path)]];
+
+$r = upload_file('/admin.php', ['csrf_token' => 'falsches-token', 'upload_font_zip' => '1'], $zip_upload);
+ok(str_contains($r['body'], 'Ungültiges Sicherheits-Token'), 'Import ohne gültiges CSRF-Token wird abgewiesen');
+$r = upload_file('/admin.php', ['csrf_token' => $fonts_csrf, 'upload_font_zip' => '1'], []);
+ok(str_contains($r['body'], 'Bitte wähle eine ZIP-Datei aus'), 'Import ohne Datei meldet den Fehler');
+$r = upload_file('/admin.php', ['csrf_token' => $fonts_csrf, 'upload_font_zip' => '1'],
+    ['font_zip' => ['name' => 'x.zip', 'type' => 'application/zip', 'data' => 'kein Archiv']]);
+ok(str_contains($r['body'], 'keine lesbare ZIP-Datei'), 'kaputte ZIP wird abgewiesen');
+$r = upload_file('/admin.php', ['csrf_token' => $fonts_csrf, 'upload_font_zip' => '1'], $zip_upload);
+ok(str_contains($r['body'], 'Importiert: Zip Schrift (1 Datei). 1 Einzelschnitte übergangen'), 'Import meldet Ergebnis');
+ok(str_contains($r['body'], 'Lizenz von Zip Schrift'), 'Lizenz ist verlinkt');
+ok(str_contains($r['body'], 'Dieser Server nimmt bis'), 'Formular nennt das Upload-Limit');
+$r = upload_file('/admin.php', ['csrf_token' => $fonts_csrf, 'upload_font_zip' => '1'], $zip_upload);
+ok(str_contains($r['body'], 'Nichts importiert.') && str_contains($r['body'], 'schon installiert'), 'zweiter Import ersetzt nichts');
+
+// Über post_max_size verwirft PHP $_POST und $_FILES. Der Testserver läuft mit
+// derselben php.ini wie dieses Skript, sehr hohe Grenzen werden ausgelassen.
+$post_limit = ini_parse_bytes_for_test((string)ini_get('post_max_size'));
+if ($post_limit > 0 && $post_limit <= 16 * 1024 * 1024) {
+    $r = upload_file('/admin.php', ['csrf_token' => $fonts_csrf, 'upload_font_zip' => '1'],
+        ['font_zip' => ['name' => 'riesig.zip', 'type' => 'application/zip', 'data' => str_repeat('x', $post_limit + 1024)]]);
+    ok($r['status'] === 200 && str_contains($r['body'], 'Der Upload ist größer, als der Server annimmt'), 'Upload über post_max_size meldet den Grund');
+}
 
 // ── Kategorien ──
 

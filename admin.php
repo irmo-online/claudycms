@@ -68,6 +68,7 @@ require_once __DIR__ . '/lib/categories.php';
 
 // Selbst hochgeladene Schriftarten. Braucht FontStyle aus lib/enums.php.
 require_once __DIR__ . '/lib/fonts.php';
+require_once __DIR__ . '/lib/font-zip.php';
 
 // post_*(), guard(), cfg_update() — Helfer für die POST-Handler unten.
 require_once __DIR__ . '/lib/admin/helpers.php';
@@ -296,6 +297,7 @@ $post_handlers = [
     // Schriften
     'save_font_assignments'  => handle_save_font_assignments(...),
     'upload_font'            => handle_upload_font(...),
+    'upload_font_zip'        => handle_upload_font_zip(...),
     'delete_font'            => handle_delete_font(...),
     // Redirects
     'create_redirect'        => handle_create_redirect(...),
@@ -317,6 +319,7 @@ if ($post_key !== null) {
     unset($result);
 } else {
     $message = admin_page_created_message($action);
+    $error   = admin_post_too_large_error();
 }
 unset($post_handlers, $post_key);
 

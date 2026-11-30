@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * POST-Handler für den Tab "Schriften": Auswahl, Hochladen, Löschen.
+ * POST-Handler für den Tab "Schriften": Auswahl, ZIP-Import, Hochladen, Löschen.
  *
  * Jeder Handler prüft die Rolle 'settings' über guard() selbst — die Formulare
  * posten ohne ?action=fonts in der URL auf admin.php.
@@ -30,23 +30,69 @@ function handle_save_font_assignments(): HandlerResult {
         : HandlerResult::failure($result['error'], 'fonts');
 }
 
+/**
+ * Die hochgeladene Datei eines Felds oder der Fehlertext dazu.
+ *
+ * @return array{name: string, tmp_name: string}|string
+ */
+function admin_font_upload(string $field, string $missing): array|string {
+    $file = $_FILES[$field] ?? null;
+    $code = is_array($file) && is_int($file['error'] ?? null) ? $file['error'] : UPLOAD_ERR_NO_FILE;
+    return match ($code) {
+        UPLOAD_ERR_OK => $file,
+        UPLOAD_ERR_NO_FILE => $missing,
+        UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'Die Datei überschreitet das Upload-Limit des Servers (upload_max_filesize ' . ini_get('upload_max_filesize') . ').',
+        default => 'Fehler beim Upload. Bitte versuche es erneut.',
+    };
+}
+
+function handle_upload_font_zip(): HandlerResult {
+    $error = guard('settings');
+    if ($error !== null) {
+        return HandlerResult::failure($error, 'fonts');
+    }
+    $file = admin_font_upload('font_zip', 'Bitte wähle eine ZIP-Datei aus.');
+    if (is_string($file)) {
+        return HandlerResult::failure($file, 'fonts');
+    }
+    $result = cms_font_zip_import($file['tmp_name']);
+    if (!$result['ok']) {
+        return HandlerResult::failure($result['error'], 'fonts');
+    }
+
+    $notes = [];
+    if ($result['covered'] > 0) {
+        $notes[] = $result['covered'] . ' Einzelschnitte übergangen, die variablen Dateien decken sie ab.';
+    }
+    if ($result['existing'] > 0) {
+        $notes[] = $result['existing'] . ' Dateien waren schon installiert.';
+    }
+    if ($result['problems'] !== []) {
+        $more    = count($result['problems']) - 5;
+        $notes[] = 'Nicht importiert: ' . implode(' ', array_slice($result['problems'], 0, 5))
+            . ($more > 0 ? ' Und ' . $more . ' weitere.' : '');
+    }
+    if ($result['imported'] === []) {
+        return HandlerResult::failure(trim('Nichts importiert. ' . implode(' ', $notes)), 'fonts');
+    }
+    $families = [];
+    foreach ($result['imported'] as $family => $count) {
+        $families[] = $family . ' (' . $count . ($count === 1 ? ' Datei)' : ' Dateien)');
+    }
+    return HandlerResult::success(trim('Importiert: ' . implode(', ', $families) . '. ' . implode(' ', $notes)), 'fonts');
+}
+
 function handle_upload_font(): HandlerResult {
     $error = guard('settings');
     if ($error !== null) {
         return HandlerResult::failure($error, 'fonts');
     }
-    $file = $_FILES['font_file'] ?? null;
-    $code = is_array($file) && is_int($file['error'] ?? null) ? $file['error'] : UPLOAD_ERR_NO_FILE;
-    if ($code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE) {
-        return HandlerResult::failure('Die Datei überschreitet das Upload-Limit des Servers.', 'fonts');
-    }
-    if ($code === UPLOAD_ERR_NO_FILE) {
-        return HandlerResult::failure('Bitte wähle eine Schriftdatei aus.', 'fonts');
+    $file = admin_font_upload('font_file', 'Bitte wähle eine Schriftdatei aus.');
+    if (is_string($file)) {
+        return HandlerResult::failure($file, 'fonts');
     }
     // Nur bis knapp über die Grenze lesen: das reicht, um "zu groß" zu melden.
-    $data = $code === UPLOAD_ERR_OK
-        ? file_get_contents($file['tmp_name'], false, null, 0, CMS_FONT_MAX_SIZE + 1)
-        : false;
+    $data = file_get_contents($file['tmp_name'], false, null, 0, CMS_FONT_MAX_SIZE + 1);
     if ($data === false) {
         return HandlerResult::failure('Fehler beim Upload. Bitte versuche es erneut.', 'fonts');
     }
