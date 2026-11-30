@@ -184,7 +184,7 @@ if (($_GET['action'] ?? '') === 'reset_password') {
     }
     $reset_error = isset($_POST['new_password']) ? handle_reset_password_request() : null;
     // "Passwort festlegen" statt "zurücksetzen", solange der Nutzer noch nie
-    // eines hatte (frische Einladung, Spec 5.4) — ein vom Admin ausgelöster
+    // eines hatte (frische Einladung) — ein vom Admin ausgelöster
     // manueller Reset für einen bestehenden Nutzer läuft über denselben
     // Mechanismus, zeigt aber den Zurücksetzen-Text, weil password_hash dann
     // bereits gesetzt ist.

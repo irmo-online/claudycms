@@ -7,17 +7,17 @@
  * noch kein config/config.php, das andere Einstiegspunkte hart voraussetzen.
  *
  * Ablauf:
- *   1. Self-Lock          — existiert config/config.php bereits? (5.1)
- *   2. Voraussetzungsprüfung — PHP-Version, Schreibrechte (5.5)
+ *   1. Self-Lock          — existiert config/config.php bereits?
+ *   2. Voraussetzungsprüfung — PHP-Version, Schreibrechte
  *   3. Formular-Anzeige/-Verarbeitung — GET zeigt das Formular, POST
  *      validiert und schreibt config/config.php mit Double-Checked-Locking
- *      gegen parallele Requests (5.2–5.3, 6.4)
+ *      gegen parallele Requests
  *
  * config/users.json (cms_create_initial_admin()) wird im selben
  * Installationsdurchgang direkt nach config/config.php angelegt — Login
- * unter admin.php funktioniert damit sofort. Der Abschluss-Screen (Spec
- * 5.6: auffälliger „install.php jetzt löschen"-Hinweis + Login-Link,
- * render_install_complete()) ist fertig.
+ * unter admin.php funktioniert damit sofort. Der Abschluss-Screen
+ * (render_install_complete()) zeigt einen auffälligen „install.php jetzt
+ * löschen"-Hinweis und den Login-Link.
  */
 
 // Markiert diesen Einstiegspunkt, damit config/config.php geladen werden darf
@@ -38,7 +38,7 @@ cms_start_session();
 
 define('CONFIG_FILE', __DIR__ . '/config/config.php');
 
-// save_config() — geteilt mit admin.php, Spec Abschnitt 8 Punkt 3.
+// save_config() — geteilt mit admin.php.
 require_once __DIR__ . '/lib/config.php';
 
 // Rollen- und Status-Enums — lib/users.php nutzt sie beim Anlegen des Admins.
@@ -312,7 +312,7 @@ function handle_install_submit(): void {
 }
 
 /**
- * Spec-gerechter Abschluss-Screen: config/config.php UND
+ * Abschluss-Screen: config/config.php UND
  * config/users.json stehen, Login funktioniert bereits. Ersetzt den bisher
  * gezeigten einfachen Zwischenstand (render_config_saved_placeholder()).
  *
@@ -349,10 +349,9 @@ function render_install_complete(): void {
 /**
  * Fehlerseite, falls config/config.php zwar geschrieben wurde, aber
  * cms_create_initial_admin() danach scheitert (z. B. ein Locking-Fehler auf
- * config/users.json) — seltener Rand, in der Spec nicht einzeln behandelt.
+ * config/users.json) — ein seltener Randfall.
  * Der Self-Lock aus Schritt 1 greift ab jetzt unwiderruflich, ein erneuter install.php-Aufruf würde nur „Bereits
- * installiert" zeigen. Einziger Ausweg ist der in der Spec ohnehin
- * vorgesehene Reset-Weg: config/config.php per FTP löschen und neu starten.
+ * installiert" zeigen. Einziger Ausweg ist der übliche Reset-Weg: config/config.php per FTP löschen und neu starten.
  */
 function render_admin_creation_failed(string $message): void {
 ?>

@@ -35,7 +35,7 @@
  *            gelöscht nur im Admin-Backend.
  *
  * Schreibzugriffe an Seiten (create/update/delete):
- *   - zählen gegen ein Tageslimit (MCP_WRITE_LIMIT, Feature-PRD 6.6)
+ *   - zählen gegen ein Tageslimit (MCP_WRITE_LIMIT)
  *   - sichern die Vorversion nach content/.history/
  *   - setzen lastEditedBy: ai + lastEditedAt
  *   - speichern als Entwurf, solange ai_publish_immediately nicht true ist
@@ -73,7 +73,7 @@ const MCP_RATE_WINDOW  = 60;        // … pro Zeitfenster in Sekunden, je IP
 const MCP_WRITE_LIMIT  = 50;        // Schreib-Tool-Calls …
 const MCP_WRITE_WINDOW = 86400;     // … pro Zeitfenster, je Installation
 
-// Obergrenze für Base64-Bilddaten in der get_image-Antwort (Abschnitt 6.2).
+// Obergrenze für Base64-Bilddaten in der get_image-Antwort.
 // Bezieht sich auf die Dateigröße auf der Platte, nicht die
 // (grössere) Base64-Kodierung. Reine technische Schutzgrenze gegen
 // übergrosse Tool-Antworten, kein Admin-Einstellungsfeld.
@@ -392,14 +392,13 @@ function mcp_guard_write_limit(): void {
     cms_rate_limit_hit('mcp_write', 'installation', MCP_WRITE_WINDOW);
 }
 
-// ─── Tool-Rechte (Abschnitt 5.5) ────────────────────────────────────────────
+// ─── Tool-Rechte ────────────────────────────────────────────────────────────
 //
 // Ordnet jedes Tool einem Recht aus Role::permissions() (lib/enums.php) zu.
 // Steuert zwei Dinge: die pro Rolle gefilterte tools/list-Antwort (nur UX,
 // Claude soll keine Tools vorschlagen, die ohnehin abgelehnt würden) und die
-// serverseitige Prüfung bei jedem einzelnen tools/call weiter unten — Spec
-// 5.5 verlangt ausdrücklich beides, die gefilterte Liste allein ist kein
-// Zugriffsschutz. 'settings'/'users' tauchen hier nicht auf: kein MCP-Tool
+// serverseitige Prüfung bei jedem einzelnen tools/call weiter unten. Es braucht
+// beides, die gefilterte Liste allein ist kein Zugriffsschutz. 'settings'/'users' tauchen hier nicht auf: kein MCP-Tool
 // braucht diese Rechte, sie gelten nur im Admin-Backend.
 const MCP_TOOL_PERMISSIONS = [
     'list_pages'         => 'content',
@@ -1052,7 +1051,7 @@ function mcp_tool_delete_page(array $args): never {
 // dieselben cms_create_page()/cms_update_page() aus lib/content.php weiter:
 // contentType ist ein Frontmatter-Feld wie jedes andere, keine eigene
 // Speicherlogik nötig. Body-Validierung über
-// cms_validate_landingpage_html() (lib/content.php, Spec 6.3), CSS-Prüfung
+// cms_validate_landingpage_html() (lib/content.php), CSS-Prüfung
 // bei pageStyle über cms_custom_css_safe() (lib/styles.php) — dieselbe
 // Blockliste wie update_custom_css.
 
@@ -1085,9 +1084,9 @@ function mcp_tool_create_landingpage(array $args): never {
         $meta['pageStyle'] = $page_style;
     }
 
-    // Reihenfolge nach Spec 5.1: Rate-Limit zuerst, dann Slug-Kollision, dann
-    // Validierung — wie bei update_styles/update_custom_css
-    // ausdrücklich vorgegeben, nicht das sonst übliche Muster (Existenz-/
+    // Reihenfolge: Rate-Limit zuerst, dann Slug-Kollision, dann Validierung,
+    // damit auch abgewiesene Versuche zählen — wie bei
+    // update_styles/update_custom_css, nicht das sonst übliche Muster (Existenz-/
     // Kollisionsprüfung vor dem Rate-Limit wie bei delete_page).
     mcp_guard_write_limit();
 
@@ -1124,7 +1123,7 @@ function mcp_tool_update_landingpage(array $args): never {
         $meta['pageStyle'] = $page_style;
     }
 
-    // Reihenfolge nach Spec 5.2: Rate-Limit vor Existenzprüfung, wie bei
+    // Reihenfolge: Rate-Limit vor Existenzprüfung, wie bei
     // create_landingpage (Begründung dort).
     mcp_guard_write_limit();
 
@@ -1172,7 +1171,7 @@ function mcp_tool_list_categories(array $args): never {
 // ─── Bild-Tools ──────────────────────────────────────────────────────────────
 //
 // Nutzen lib/media.php für Validierung/Sanitizing/Speichern/Löschen
-// (Abschnitt 4.1) — dieselben Funktionen, auf die admin.php (action=images)
+// — dieselben Funktionen, auf die admin.php (action=images)
 // umgestellt ist. Hier steht nur der MCP-Transport: Base64 rein/raus, die
 // 5-MB-Grenze bei get_image, absolute URLs über mcp_site_url().
 
@@ -1283,9 +1282,9 @@ function mcp_tool_delete_image(array $args): never {
 
 // ─── Style-Tools ─────────────────────────────────────────────────────────────
 //
-// Nutzen lib/styles.php für Parsing/Validierung/Backup (Abschnitt 4.1).
+// Nutzen lib/styles.php für Parsing/Validierung/Backup.
 // Anders als bei Seiten/Bildern gibt es keinen Entwurfsmodus — jede
-// erfolgreiche Änderung ist sofort live (Abschnitt 0 Punkt 9).
+// erfolgreiche Änderung ist sofort live.
 
 function mcp_tool_get_styles(array $args): never {
     $tokens = cms_get_style_tokens();
@@ -1300,8 +1299,8 @@ function mcp_tool_get_styles(array $args): never {
 }
 
 function mcp_tool_update_styles(array $args): never {
-    // Reihenfolge exakt wie Abschnitt 5.2 vorgegeben:
-    // Rate-Limit-Check zuerst, erst danach die Schlüssel-/Wert-Validierung —
+    // Rate-Limit-Check zuerst, erst danach die Schlüssel-/Wert-Validierung,
+    // damit auch abgewiesene Versuche zählen —
     // anders als z.B. bei delete_image, wo die Existenzprüfung bewusst vor
     // dem Limit läuft.
     mcp_guard_write_limit();
@@ -1339,9 +1338,8 @@ function mcp_tool_get_custom_css(array $args): never {
 }
 
 function mcp_tool_update_custom_css(array $args): never {
-    // Reihenfolge exakt wie Abschnitt 5.4: Rate-Limit-Check zuerst,
-    // danach erst jede weitere Prüfung (Feldform, Blockliste) — analog
-    // update_styles, wo Spec 5.2 dieselbe Reihenfolge vorgibt.
+    // Rate-Limit-Check zuerst, danach erst jede weitere Prüfung (Feldform,
+    // Blockliste) — dieselbe Reihenfolge wie bei update_styles.
     mcp_guard_write_limit();
 
     // Kein mcp_require_string(): ein leerer Text ist hier ein gültiger, bewusster
@@ -1481,8 +1479,7 @@ $mcp_user       = $provided_token !== '' ? cms_find_user_by_mcp_token($provided_
 if ($mcp_user === null || ($mcp_user['status'] ?? '') !== UserStatus::Aktiv->value) {
     // cms_find_user_by_mcp_token() vergleicht zeitkonstant per hash_equals.
     // Identische Fehlermeldung für "kein Token", "falscher Token" und
-    // "Nutzer gesperrt" (keine Existenz-Preisgabe, analog Login-Schutz Spec
-    // 6.4). Ein im Admin-Backend neu erzeugter oder gesperrter Token macht
+    // "Nutzer gesperrt" (keine Existenz-Preisgabe, analog zum Login). Ein im Admin-Backend neu erzeugter oder gesperrter Token macht
     // die alte Connector-URL genau hier sofort ungültig.
     rpc_error(null, -32001, 'Ungültiger oder fehlender Connector-Token.', 401);
 }

@@ -221,8 +221,7 @@ function login_lockout_remaining(): int {
 // Einführung der Benutzerverwaltung gibt es mehr als einen Account, mehrere
 // Nutzer können gleichzeitig einen offenen Link haben — eine gemeinsame
 // Datei würde sich gegenseitig überschreiben. Ursprünglich (nur ein Admin)
-// genügte eine einzelne Datei; diese Umstellung ist Spec 8 Punkt 1 (v0.3)
-// und bedient jetzt sowohl "Passwort vergessen" als auch Einladungen mit
+// genügte eine einzelne Datei. Die Ablage je Nutzer bedient jetzt sowohl "Passwort vergessen" als auch Einladungen mit
 // demselben Mechanismus.
 //
 // Die Mail-URL trägt nur den Token, keine user_id — find_user_by_token()
@@ -252,7 +251,7 @@ function create_user_token(string $user_id): ?string {
     $token = bin2hex(random_bytes(32));
     $data = [
         'token_hash' => hash('sha256', $token),
-        'expires_at' => time() + 3600, // 1 Stunde, Spec 0/4.1
+        'expires_at' => time() + 3600, // 1 Stunde
     ];
     if (@file_put_contents(user_token_file($user_id), json_encode($data), LOCK_EX) === false) {
         return null;
@@ -316,7 +315,7 @@ function handle_forgot_password_request(): array {
     // unten): sonst würde eine unbekannte Adresse bei fehlender site_domain
     // weiterhin die generische "falls hinterlegt"-Antwort bekommen, eine
     // bekannte aber den Fehlertext — das verriete am Antworttext, welche
-    // E-Mails existieren (Enumeration-Schutz, Spec 6.4 gilt auch hier).
+    // E-Mails existieren (Enumeration-Schutz gilt auch hier).
     if (!site_url_trustworthy_for_mail()) {
         return ['type' => 'error', 'text' => 'E-Mail-Versand ist aktuell nicht möglich. Bitte versuch es später erneut.'];
     }
@@ -360,7 +359,7 @@ function handle_forgot_password_request(): array {
 /**
  * Verarbeitet den POST des Reset-Formulars. Der Token wurde vom
  * Aufrufer bereits als gültig geprüft — auf jedem POST läuft das über
- * dieselbe Weiche wie beim GET, das deckt die von der Spec verlangte
+ * dieselbe Weiche wie beim GET, das deckt die nötige
  * erneute Prüfung ab (kein zweiter Check nötig innerhalb desselben Requests).
  *
  * Bei Erfolg leitet die Funktion direkt weiter wie der normale Login und
@@ -404,8 +403,8 @@ function handle_reset_password_request(): ?string {
     cms_record_user_login($user['id']);
 
     // Bestätigungsmail ist best-effort: ein Fehlschlag macht den bereits
-    // erfolgreichen Reset nicht rückgängig — das Fail-Closed-Prinzip aus
-    // Spec 5.4 gilt nur für die Anfrage-Mail, nicht mehr für die Bestätigung
+    // erfolgreichen Reset nicht rückgängig — das Fail-Closed-Prinzip
+    // gilt nur für die Anfrage-Mail, nicht mehr für die Bestätigung
     // danach. Der Nutzer ist ohnehin schon eingeloggt und sieht sein neues
     // Passwort funktionieren.
     $cfg  = load_config();
@@ -430,9 +429,8 @@ function handle_reset_password_request(): ?string {
 // password_verify() unten bei unbekannter/gesperrter E-Mail genauso lange
 // läuft wie bei einem echten, falschen Passwortversuch. Ohne das wäre eine
 // unbekannte Adresse an der (viel kürzeren) Antwortzeit erkennbar, obwohl die
-// Fehlermeldung selbst identisch bleibt — Spec 6.4 redet vom Meldungstext,
-// das hier schließt dieselbe Lücke auf Zeitebene (nicht in der Spec, aber im
-// Sinne von deren Enumeration-Schutz).
+// Fehlermeldung selbst identisch bleibt. Der Enumeration-Schutz deckt so
+// neben dem Meldungstext auch die Antwortzeit ab.
 //
 // Der Wert kommt aus lib/users.php, wo auch der Kostenfaktor echter Hashes
 // festgelegt ist — vorher stand hier ein fest eingetragener Cost-10-Hash,

@@ -5,8 +5,8 @@
  * $message ist entweder null (erster Aufruf, GET) oder das Ergebnis von
  * handle_forgot_password_request(). Nach einer erfolgreichen Anfrage bleibt
  * das Formular absichtlich verschwunden — die generische Meldung deckt den
- * Erfolgsfall wie den Nicht-Treffer gleichermassen ab (Enumeration-Schutz,
- * Spec 6.2), ein zweiter Versuch geht über den Link zurück zum Formular.
+ * Erfolgsfall wie den Nicht-Treffer gleichermassen ab (Enumeration-Schutz),
+ * ein zweiter Versuch geht über den Link zurück zum Formular.
  */
 if (!defined('CMS_ENTRY')) {
     http_response_code(403);

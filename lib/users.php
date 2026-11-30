@@ -14,16 +14,13 @@
  *   - cms_migrate_users()                     Einmalige Migration
  *   - cms_create_initial_admin()              Erstinstallation
  *
- * Spec sieht die Rollen-Rechte-Tabelle in einem eigenen lib/auth.php vor
- * (Abschnitt 4.1) — hier bewusst zusammen mit dem Datenmodell in einer Datei,
- * weil die Superlist-Aufgabe beides als eine Unteraufgabe führt und beides
- * ohnehin nur ein paar Dutzend Zeilen sind.
+ * Die Rechte selbst stehen in Role (lib/enums.php), die Prüfungen dazu hier
+ * beim Datenmodell. Beides sind nur ein paar Dutzend Zeilen.
  *
  * Schreibzugriffe sperren config/users.json exklusiv über die gesamte
  * Lese-Ändern-Schreiben-Folge (nicht nur beim Schreiben selbst wie
- * save_config() in admin.php) — Spec 4.1 verlangt das ausdrücklich
- * ("Lockfile-Schutz gegen parallele Schreibvorgänge, mehrere Admin-Tabs
- * offen"). Anders als bei den Einstellungen in config/config.php ginge es
+ * save_config() in admin.php), damit parallele Schreibvorgänge, etwa aus
+ * mehreren offenen Admin-Tabs, sich nicht überschreiben. Anders als bei den Einstellungen in config/config.php ginge es
  * hier nicht nur um ein verlorenes Feld, sondern um einen ganzen verlorenen
  * Listeneintrag (z. B. zwei gleichzeitige "Nutzer anlegen"-Aufrufe).
  *
@@ -560,16 +557,16 @@ function cms_record_user_login(string $id): bool {
  * zweiter Aufruf tut nichts, sobald die Datei einmal Nutzer enthält.
  *
  * Der migrierte Admin übernimmt seinen bisherigen ai_connector_token 1:1 als
- * persönlichen MCP-Token (mit Raphael abgestimmt, 2026-09-18) — sonst würde
+ * persönlichen MCP-Token — sonst würde
  * der bereits eingerichtete Claude-Connector beim Deploy dieses Features
  * ohne Vorwarnung ungültig, bis die Connector-URL in Claude.ai neu gesetzt
  * wird. Genau wie beim Passwort-Hash (kein Zwangs-Reset) ist das die
  * Fortsetzung des bestehenden Zugangs, keine Neuvergabe.
  *
- * Fehlt smtp_from_email (in der Spec als Regelfall vorausgesetzt, hier
+ * Fehlt smtp_from_email (im Regelfall gesetzt, hier
  * defensiv trotzdem behandelt statt die Migration abzubrechen), bekommt der
- * Account eine Platzhalter-Adresse aus der Site-Domain — nicht Teil der Spec,
- * aber besser als ein Login, der mangels bekannter E-Mail gar nicht
+ * Account eine Platzhalter-Adresse aus der Site-Domain — das ist
+ * besser als ein Login, der mangels bekannter E-Mail gar nicht
  * funktioniert. Der Admin merkt das beim ersten Login-Versuch und muss die
  * Adresse dann selbst korrigieren (Profilbereich, spätere Unteraufgabe).
  *

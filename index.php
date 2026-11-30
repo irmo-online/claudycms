@@ -99,7 +99,7 @@ cms_send_security_headers(SITE_URL, false);
 // true" steht im Frontmatter, davon weiss Apache nichts. Ohne diesen Umweg
 // waere ein Entwurf unter seiner Datei-URL lesbar, obwohl die Seite selbst
 // ein 404 liefert. Veroeffentlichte Seiten kommen weiterhin als rohes
-// Markdown heraus — das ist laut PRD gewollt.
+// Markdown heraus — das ist gewollt.
 if (isset($_GET['raw'])) {
     $raw_file = cms_resolve_content_path((string)$_GET['raw']);
     $raw_data = $raw_file === false ? false : cms_parse_md_file($raw_file, true);
@@ -761,7 +761,7 @@ function is_active(string $item_slug, string $current): bool {
     <?php endif; ?>
     <?php
     // Nur einbinden, wenn die Datei existiert und tatsächlich Inhalt hat
-    // (Abschnitt 4.2) — kein zusätzlicher Request/404 im
+    // — kein zusätzlicher Request/404 im
     // Normalfall ohne KI-Style-Anpassungen. Reihenfolge nach style.css/core.css, damit
     // die Override-Ebene tatsächlich überschreiben kann.
     if (trim(cms_get_custom_css()) !== ''):
@@ -769,7 +769,7 @@ function is_active(string $item_slug, string $current): bool {
     <link rel="stylesheet" href="<?= SITE_URL ?>/assets/custom.css">
     <?php endif; ?>
     <?php
-    // Seiteneigenes CSS einer Landingpage (Abschnitt 4.3) — nur auf
+    // Seiteneigenes CSS einer Landingpage — nur auf
     // dieser einen Seite, nach style.css/custom.css, damit es überschreiben
     // kann. </style> im Wert wird entschärft, damit ein CSS-Wert den Block
     // nicht vorzeitig schließen und danach beliebiges Markup einschleusen kann.

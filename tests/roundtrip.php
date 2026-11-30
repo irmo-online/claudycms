@@ -532,7 +532,7 @@ $sm_index = [
         'file' => $sm_home_file, 'rel' => 'sitemap-fixtures/home.md',
         'meta' => ['robots' => 'index, follow'], 'parent' => null,
     ],
-    // robots: noindex, … — Spec-Acceptance: darf nicht in der Sitemap stehen.
+    // robots: noindex, … — darf nicht in der Sitemap stehen.
     'geheim' => [
         'file' => $sm_home_file, 'rel' => 'sitemap-fixtures/geheim.md',
         'meta' => ['robots' => 'noindex, follow'], 'parent' => null,

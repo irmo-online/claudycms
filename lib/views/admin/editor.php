@@ -16,7 +16,7 @@ if (!defined('CMS_ENTRY')) {
             'ogTitle' => '', 'ogDescription' => '', 'ogImage' => '',
             'showInNav' => 'true', 'showInFooter' => 'false',
             // contentType bleibt bei neuen Seiten leer (= Markdown,
-            // Default laut Spec 4.1), pageStyle ist nur für Landingpages belegt.
+            // Standard), pageStyle ist nur für Landingpages belegt.
             'contentType' => '', 'pageStyle' => '',
         ];
         $body = '';
@@ -49,8 +49,8 @@ if (!defined('CMS_ENTRY')) {
     <?php
         // Der rechte Editor-Panel-Bereich (Tabs, Platzhalter) reagiert
         // per JS auf den Seitentyp. data-content-type ist bei bestehenden Seiten
-        // fest (contentType kann im Editor nicht mehr gewechselt werden, Spec
-        // 4.5 "beim Neuanlegen"), bei neuen Seiten startet es auf "markdown" und
+        // fest (contentType lässt sich nur beim Neuanlegen wählen),
+        // bei neuen Seiten startet es auf "markdown" und
         // wird von der Typ-Auswahl unten per JS aktualisiert.
         $initial_content_type = ContentType::fromMeta($meta)->value;
     ?>
@@ -342,7 +342,7 @@ if (!defined('CMS_ENTRY')) {
             if (isLandingpage()) {
                 // sandbox ohne allow-scripts: isoliert HTML +
                 // pageStyle von der Admin-Oberfläche, unabhängig von der
-                // serverseitigen Basis-Validierung (6.3). Kein srcdoc: das
+                // serverseitigen Basis-Validierung. Kein srcdoc: das
                 // erbte die Admin-CSP, die keine Inline-Styles erlaubt.
                 preview.style.display = 'none';
                 lpPreview.style.display = 'block';

@@ -13,7 +13,7 @@
  *
  * Anders als bei normalen Bildern gibt es je Slot ("logo"/"favicon") immer
  * nur eine aktive Datei (config/config.php hält genau einen Dateinamen je
- * Slot, Spec Abschnitt 4) — deshalb kein Kollisionsschutz per Zähler-Suffix
+ * Slot) — deshalb kein Kollisionsschutz per Zähler-Suffix
  * wie cms_store_image(), sondern ein fester Dateiname je Slot
  * ("logo.<ext>"/"favicon.<ext>"). Ein Ersetzen räumt eine bestehende Datei
  * mit anderer Endung automatisch ab, statt Leichen im Verzeichnis

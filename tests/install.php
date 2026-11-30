@@ -5,7 +5,7 @@
  * Aufruf:  php tests/install.php
  * Rückgabe: Exit-Code 0 = alles grün, 1 = mindestens ein Fehlschlag.
  *
- * Deckt Spec Abschnitt 10 ab: Voraussetzungsprüfung, Formular-Validierung,
+ * Deckt ab: Voraussetzungsprüfung, Formular-Validierung,
  * erfolgreiche Installation (config.php + users.json korrekt geschrieben,
  * Login-Account also sofort funktionsfähig), Self-Lock nach Abschluss und
  * Race-Condition-Schutz bei parallelen Requests. Bisher nur durch
@@ -29,7 +29,7 @@
  * Webserver hochgeladen werden.
  */
 
-// config/config.php verlangt CMS_ENTRY (Spec 5.3, cms_render_config_php()) —
+// config/config.php verlangt CMS_ENTRY (cms_render_config_php()) —
 // load_test_config() liest sie unten per require im eigenen Testprozess,
 // nicht über den php -S-Server, deshalb hier wie in tests/roundtrip.php und
 // tests/redirects.php direkt gesetzt.
@@ -307,7 +307,7 @@ chmod($tmp_root . '/content', 0755);
 
 $r = request($base_url, $cookie, 'GET', '/install.php');
 ok(preg_match('/(md-website-cms|ClaudyCMS) einrichten/', $r['body']) === 1,'nach dem Beheben zeigt ein Reload wieder das Formular');
-ok(!is_file($tmp_root . '/config/config.php'), 'die fehlgeschlagene Voraussetzungsprüfung hat nichts geschrieben (kein Teil-Zustand, Spec 5.5)');
+ok(!is_file($tmp_root . '/config/config.php'), 'die fehlgeschlagene Voraussetzungsprüfung hat nichts geschrieben (kein Teil-Zustand)');
 
 group('CSP: Inline-Styles nur mit Nonce');
 // Der Installer läuft mit der Admin-CSP ohne 'unsafe-inline' in style-src.
@@ -391,7 +391,7 @@ $admin = $users[0] ?? [];
 is_same($admin['email'] ?? null, 'admin@beispiel-install.test', 'Admin-E-Mail korrekt übernommen');
 is_same($admin['role'] ?? null, 'admin', 'Rolle ist admin');
 is_same($admin['status'] ?? null, 'aktiv', 'Status ist aktiv');
-ok($admin['mcp_token_hash'] === null, 'noch kein MCP-Token (entsteht erst über den Tab "KI-Anbindung", Spec 5.4)');
+ok($admin['mcp_token_hash'] === null, 'noch kein MCP-Token (entsteht erst über den Tab "KI-Anbindung")');
 ok(password_verify('ein-sehr-sicheres-passwort', (string) ($admin['password_hash'] ?? '')), 'Login funktioniert sofort: das eingegebene Passwort passt zum gespeicherten Hash');
 
 // ── Self-Lock nach Abschluss ──
@@ -479,7 +479,7 @@ foreach ($responses as $body) {
     if (str_contains($body, 'Installation abgeschlossen')) $successes++;
     elseif (str_contains($body, 'Bereits installiert')) $collisions++;
 }
-is_same($successes, 1, "genau einer von {$concurrency} gleichzeitigen Installationsversuchen gewinnt (Double-Checked-Locking, Spec 6.4)");
+is_same($successes, 1, "genau einer von {$concurrency} gleichzeitigen Installationsversuchen gewinnt (Double-Checked-Locking)");
 is_same($collisions, $concurrency - 1, 'alle übrigen Versuche landen auf "Bereits installiert", kein anderer Fehlerpfad');
 
 is_same(count(load_test_users($race_root)), 1, 'trotz 20 gleichzeitiger Versuche existiert nur ein einziger Admin-Account');

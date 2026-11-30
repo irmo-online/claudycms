@@ -11,7 +11,7 @@
  * load_config() bleibt bewusst in admin.php: Sie bricht mit
  * http_response_code(503) und einer festen Fehlerseite ab, wenn die Datei
  * fehlt — für install.php wäre genau das falsch, dort ist das Fehlen der
- * Datei vor der Installation der Normalfall (Self-Lock, Spec 5.1).
+ * Datei vor der Installation der Normalfall (Self-Lock).
  */
 if (!defined('CMS_ENTRY')) {
     http_response_code(403);

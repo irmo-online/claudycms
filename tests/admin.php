@@ -543,7 +543,7 @@ $r = request('POST', '/admin.php', ['admin_email' => 'admin@example.test', 'admi
 ok(str_contains($r['body'], 'E-Mail oder Passwort falsch'), 'falsches Passwort liefert die generische Meldung');
 
 $r = request('POST', '/admin.php', ['admin_email' => 'unbekannt@example.test', 'admin_password' => $password, 'csrf_token' => $login_csrf]);
-ok(str_contains($r['body'], 'E-Mail oder Passwort falsch'), 'unbekannte E-Mail liefert dieselbe generische Meldung (Enumeration-Schutz, Spec 6.4)');
+ok(str_contains($r['body'], 'E-Mail oder Passwort falsch'), 'unbekannte E-Mail liefert dieselbe generische Meldung (Enumeration-Schutz)');
 
 // Der Enumeration-Schutz oben hält den Meldungstext gleich; gleich lang
 // dauern muss der Versuch aber auch, sonst ist die Adresse an der Antwortzeit
@@ -605,7 +605,7 @@ $login_csrf = csrf_from($r['body']); // logout regeneriert die Session, neues To
 
 // Eine ausgeschöpfte Sperre direkt simulieren (wie write_reset_token() beim
 // Passwort-Reset), statt fünf echte Fehlversuche zu schicken — sonst würde
-// das IP-Lockout (an dieselben Grenzwerte gekoppelt, Spec 8/6.3 v0.3)
+// das IP-Lockout (an dieselben Grenzwerte gekoppelt)
 // gleichzeitig greifen und den account-spezifischen Pfad verdecken.
 $account_lock_file = account_rate_limit_file($tmp_root, 'admin@example.test');
 put($account_lock_file, json_encode(['attempts' => 5, 'lockout_until' => time() + 900]));
@@ -616,7 +616,7 @@ $r = request('POST', '/admin.php', [
     'csrf_token'     => $login_csrf,
 ]);
 ok(str_contains($r['body'], 'E-Mail oder Passwort falsch'), 'gesperrtes Konto lehnt auch das korrekte Passwort ab');
-ok(!str_contains($r['body'], 'Zu viele Fehlversuche'), 'keine eigene Lockout-Meldung — dieselbe generische Meldung wie bei falschem Passwort (Enumeration-Schutz, Spec 6.4)');
+ok(!str_contains($r['body'], 'Zu viele Fehlversuche'), 'keine eigene Lockout-Meldung — dieselbe generische Meldung wie bei falschem Passwort (Enumeration-Schutz)');
 ok($r['status'] !== 302, 'kein Redirect, also kein Login trotz korrektem Passwort');
 
 @unlink($account_lock_file);
@@ -799,7 +799,7 @@ ok(str_contains($r['body'], 'Ungültiges Sicherheits-Token'), 'Wiederherstellen 
 // ── Einstellungen: Logo & Favicon ──
 //
 // Systematische Testabdeckung bewusst erst hier gebündelt, nicht einzeln
-// aufgeteilt. Deckt Abschnitt 10 der Spec (Website-Logo) ab: beide
+// aufgeteilt. Deckt das Website-Logo ab: beide
 // Uploads, beide Positionen zusätzlich
 // zum Default, beide Anzeige-Modi, unabhängiges Löschen, Rollenprüfung
 // (letztere unten bei "Mein Profil", mit der schon laufenden
@@ -807,7 +807,7 @@ ok(str_contains($r['body'], 'Ungültiges Sicherheits-Token'), 'Wiederherstellen 
 
 group('Website & SEO: Logo & Favicon — Ausgangszustand ohne Upload');
 
-// Seit IRM-57 unter action=site (Reiter "Website", Default), nicht mehr
+// Liegt unter action=site (Reiter "Website", Default), nicht mehr
 // action=settings — die reduzierte "Einstellungen" hat diese Sektion gar
 // nicht mehr (geprüft weiter unten bei "Mein Profil").
 $settings_page = request('GET', '/admin.php?action=site')['body'];
@@ -1031,7 +1031,7 @@ $r = request('POST', '/admin.php', [
     'invite_role'  => 'content_creator',
     'invite_user'  => '1',
 ]);
-ok(str_contains($r['body'], 'Einladungs-Mail konnte nicht verschickt werden'), 'Account bleibt trotz SMTP-Fehlschlag bestehen (v0.3: kein Fail-Closed wie beim ursprünglichen Passwort-Reset)');
+ok(str_contains($r['body'], 'Einladungs-Mail konnte nicht verschickt werden'), 'Account bleibt trotz SMTP-Fehlschlag bestehen (kein Fail-Closed wie beim ursprünglichen Passwort-Reset)');
 $creator = find_test_user($tmp_root, 'kollegin@example.test');
 ok($creator !== null, 'Content Creator wurde angelegt');
 is_same($creator['role'] ?? null, 'content_creator', 'Rolle korrekt gesetzt');
@@ -1113,7 +1113,7 @@ $forbidden_post = request('POST', '/admin.php', [
 is_same($forbidden_post['status'], 403, 'auch der POST-Handler selbst weist einen Content Creator ab, nicht nur die Anzeige');
 ok(find_test_user($tmp_root, 'zweite-person@example.test') === null, 'kein Nutzer über den abgewiesenen Versuch angelegt');
 
-$creator_session_cookie = $cookie; // aktive Session merken — Spec 5.2/6.7: eine Sperrung soll sie beim nächsten Request noch treffen
+$creator_session_cookie = $cookie; // aktive Session merken — eine Sperrung soll sie beim nächsten Request noch treffen
 
 $cookie = $admin_cookie; // zurück zur Admin-Session für die restlichen Tests
 
@@ -1649,7 +1649,7 @@ ok(
     'Nutzer-Liste zeigt im selben Response schon den neuen Status (User-Cache invalidiert)'
 );
 
-// Spec 5.2/6.7: keine serverseitige Liste aktiver Sessions, die sich gezielt
+// Es gibt keine serverseitige Liste aktiver Sessions, die sich gezielt
 // beenden ließe — aber die schon laufende Session wird spätestens bei ihrem
 // nächsten Request abgewiesen, weil is_logged_in() Rolle/Status pro Request
 // frisch nachschlägt statt nur beim Login.
@@ -1738,12 +1738,12 @@ $profile_password = 'profil-test-passwort-1'; // "Passwort festlegen" loggt auto
 $nav = request('GET', '/admin.php')['body'];
 ok(!str_contains($nav, 'action=settings'), 'kein Link "Einstellungen" (voller Zugriff) in der Nav');
 ok(!str_contains($nav, 'action=ai'), 'kein Link "KI-Anbindung" in der Nav');
-// Seit IRM-57 kein Sidebar-Link mehr (der ist admin-only), sondern das
+// Kein Sidebar-Link mehr (der ist admin-only), sondern das
 // Profil-Icon oben in der Topbar — für jede Rolle gleich vorhanden.
 ok(str_contains($nav, 'action=profile') && str_contains($nav, 'Mein Profil'), 'Profil-Icon/Link in der Topbar vorhanden');
 
 $profile_page = request('GET', '/admin.php?action=profile')['body'];
-ok(str_contains($profile_page, 'Mein Profil'), '"Mein Profil"-Seite zeigt sich selbst (seit IRM-57 für jede Rolle dieselbe Seite, nicht mehr nur reduziert)');
+ok(str_contains($profile_page, 'Mein Profil'), '"Mein Profil"-Seite zeigt sich selbst (für jede Rolle dieselbe Seite, nicht mehr nur reduziert)');
 ok(str_contains($profile_page, 'profil-test@example.test'), 'eigene E-Mail-Adresse ist im Formular vorausgefüllt');
 ok(!str_contains($profile_page, 'site_title'), 'Website-Felder tauchen auf "Mein Profil" gar nicht erst auf');
 ok(!str_contains($profile_page, 'smtp_host'), 'SMTP-Felder tauchen auf "Mein Profil" gar nicht erst auf');
@@ -1757,7 +1757,7 @@ is_same(request('GET', '/admin.php?action=ai')['status'], 403, 'Direktaufruf von
 // regenerate_ai_token gibt es seit der Benutzerverwaltung nicht mehr (siehe Tab
 // "KI-Anbindung" oben) — kein rohes-POST-Angriffsziel mehr zu testen.
 
-// Seit IRM-57 fünf getrennte Handler statt einem save_settings — jeder
+// Fünf getrennte Handler statt einem save_settings — jeder
 // prüft require_role('settings') selbst zuerst (s.o.), hier alle fünf
 // einzeln gegen den Content Creator durchgespielt.
 $cfg_before_attack = (string) file_get_contents($tmp_root . '/config/config.php');
@@ -1867,7 +1867,7 @@ $new_profile_user = find_test_user($tmp_root, 'neue-adresse@example.test');
 ok($new_profile_user['mcp_token_hash'] !== $old_profile_hash, 'mcp_token_hash des Content Creators hat sich wirklich geändert');
 
 // Seite speichern als Content Creator: eigene E-Mail statt die
-// des Admins, und überhaupt möglich — Entscheidung 6 kennt kein
+// des Admins, und überhaupt möglich — es gibt kein
 // Ownership-Modell, alle Nutzer bearbeiten alle Seiten.
 $cc_list = request('GET', '/admin.php')['body'];
 $r = request('POST', '/admin.php', [
@@ -1879,12 +1879,12 @@ $r = request('POST', '/admin.php', [
     'body'          => 'Von der Content Creator geändert.',
     'save_file'     => '1',
 ]);
-ok(str_contains($r['body'], 'Datei gespeichert'), 'Content Creator kann Seiten speichern (kein Ownership-Modell, Entscheidung 6)');
+ok(str_contains($r['body'], 'Datei gespeichert'), 'Content Creator kann Seiten speichern (kein Ownership-Modell)');
 ok(str_contains((string) content_file('home.md'), 'lastEditedBy: "neue-adresse@example.test"'), 'lastEditedBy trägt die E-Mail des Content Creators, nicht die des Admins');
 
-group('Content Creator: Ordner, neue Seite, Bild wie der Admin (Entscheidung 6/7, Spec 3.1)');
+group('Content Creator: Ordner, neue Seite, Bild wie der Admin');
 // Kein require_role() in den Handlern für create_folder/save_file/delete_file/
-// delete_image — Seiten, Ordner und Bilder sind laut Spec für beide Rollen
+// delete_image — Seiten, Ordner und Bilder sind für beide Rollen
 // identisch nutzbar. Hier wird das mit dem tatsächlichen Datenmodell bewiesen,
 // nicht nur am Code abgelesen. home.md bleibt dabei unangetastet — spätere
 // Tests brauchen die Fixture noch unverändert.
@@ -1930,7 +1930,7 @@ $r = request('POST', '/admin.php', [
     'image_name'   => 'cc-bild.png',
     'delete_image' => '1',
 ]);
-ok(str_contains($r['body'], 'Bild gelöscht'), 'Content Creator kann ein Bild löschen (Entscheidung 5)');
+ok(str_contains($r['body'], 'Bild gelöscht'), 'Content Creator kann ein Bild löschen');
 ok(!is_file($tmp_root . '/assets/images/cc-bild.png'), 'Bilddatei ist wirklich weg');
 
 $cookie = $profile_admin_cookie; // zurück zur Admin-Session für die restlichen Tests
@@ -1959,7 +1959,7 @@ ok(str_contains($lp_file, 'pageStyle:'), 'pageStyle steht im Frontmatter');
 ok(str_contains($lp_file, '<section class="hero"><h1>Admin-HTML</h1></section>'), 'der rohe HTML-Body landet unverändert in der Datei');
 
 // Editor erneut öffnen: das versteckte Feld muss den bestehenden Wert tragen,
-// sonst geht er beim nächsten Speichern verloren (genau der Bug aus Spec 0, v1.1).
+// sonst geht er beim nächsten Speichern verloren (so ein Fehler ist schon einmal aufgetreten).
 $edit_page = request('GET', '/admin.php?action=edit&file=admin-kampagne.md')['body'];
 ok(str_contains($edit_page, 'data-content-type="html"'), 'der Editor erkennt den Seitentyp beim erneuten Öffnen');
 ok(str_contains($edit_page, 'name="meta_contentType" value="html"'), 'das versteckte Feld trägt den bestehenden Wert');
@@ -2264,8 +2264,8 @@ is_same($direct_404_before['status'], 404, 'Direktaufruf von /404 liefert Status
 // content/404.md direkt ins Dateisystem geschrieben, nicht über den Editor —
 // analog build_image_fixtures() in tests/mcp.php: ein Fehler im
 // Editor-Speicherpfad soll diese Tests nicht mitreissen. Bewusst mit
-// draft: true, weil genau das die Spec-Vorgabe ist ("unabhängig vom
-// Frontmatter-Inhalt, z. B. draft").
+// draft: true: die 404-Seite soll unabhängig vom Frontmatter-Inhalt
+// erscheinen, auch als Entwurf.
 put($tmp_root . '/content/404.md', <<<MD
 ---
 title: "Individuelle 404-Seite"
@@ -2297,7 +2297,7 @@ group('Mein Profil: eigenes Passwort ändern (Regressionstest)');
 // Vor der Benutzerverwaltung landete ein hier geändertes Passwort in
 // config/config.php ('admin_password_hash') — seit der Migration wird das
 // Feld für den Login nicht mehr gelesen, die Änderung wäre also
-// stillschweigend wirkungslos gewesen. Läuft seit IRM-57 über "Mein Profil"
+// stillschweigend wirkungslos gewesen. Läuft über "Mein Profil"
 // (save_profile), nicht mehr über die Einstellungen — die fünf seither
 // getrennten Handler (save_website_settings usw.) berühren einander nicht
 // mehr, ein gemeinsames "alle anderen Felder mitschicken" wie früher ist
@@ -2334,7 +2334,7 @@ ok(!password_verify($password, user_password_hash($tmp_root, 'admin@example.test
 $password = 'neues-settings-passwort-1'; // ab hier die aktuell gültige Wahrheit für alle folgenden Tests
 
 group('Website & SEO: robots.txt (Reiter "SEO")');
-// Seit IRM-57 ein eigener Handler (save_seo_settings) auf einer eigenen
+// Ein eigener Handler (save_seo_settings) auf einer eigenen
 // Seite (action=site&tab=seo) — anders als früher reicht es, nur die
 // SEO-eigenen Felder zu schicken, Website-/Upload-/Sicherheits-/Kontakt-
 // Einstellungen bleiben davon unberührt.
@@ -2727,7 +2727,7 @@ $r = request('POST', '/admin.php?action=forgot_password', [
     'csrf_token'   => $forgot_csrf,
     'forgot_email' => 'jemand-anderes@example.test',
 ]);
-ok(str_contains($r['body'], $generic_text), 'Nicht-Treffer liefert die generische Antwort (Enumeration-Schutz, Spec 6.2)');
+ok(str_contains($r['body'], $generic_text), 'Nicht-Treffer liefert die generische Antwort (Enumeration-Schutz)');
 ok(!is_file(user_token_file($tmp_root, $admin_id)), 'bei Nicht-Treffer wird kein Token angelegt');
 
 $r = request('POST', '/admin.php?action=forgot_password', [

@@ -6,7 +6,7 @@ if (!defined('CMS_ENTRY')) {
     exit('Forbidden');
 }
 ?>
-    <!-- ─── MEIN PROFIL (Spec 5.3, eigene Seite für JEDE
+    <!-- ─── MEIN PROFIL (eigene Seite für JEDE
          Rolle, nicht mehr nur die reduzierte Alternative zu "Einstellungen"
          für Rollen ohne 'settings'-Recht — Inhalt für admin und
          content_creator identisch: eigene E-Mail, eigenes Passwort, eigener

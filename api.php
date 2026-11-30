@@ -2,10 +2,8 @@
 /**
  * api.php — REST-API für externe Clients (Obsidian, VS Code REST Client, n8n).
  *
- * Neubau nach PRD 4.4; die ursprüngliche Fassung ist bei der Repo-
- * Neuaufsetzung verloren gegangen. Die gesamte Content-Logik kommt aus
- * lib/content.php — hier steht nur der Transport: Auth, Routing,
- * Rate-Limit, JSON.
+ * Die gesamte Content-Logik kommt aus lib/content.php — hier steht nur der
+ * Transport: Auth, Routing, Rate-Limit, JSON.
  *
  * Basis-URL:  https://<domain>/api.php/pages
  * Auth:       Authorization: Bearer <api_key>   (aus config/config.php)
@@ -25,7 +23,7 @@ ini_set('display_errors', '0');
 error_reporting(E_ALL);
 
 // CMS_ENTRY öffnet config/config.php und die Bibliotheken in lib/.
-// API_ENTRY ist der in PRD 5.1 vorgesehene Marker für den API-Einstiegspunkt —
+// API_ENTRY markiert den API-Einstiegspunkt —
 // er unterscheidet die API von index.php/admin.php für alles, was nur über
 // diesen Weg erreichbar sein soll.
 define('CMS_ENTRY', true);
@@ -82,7 +80,7 @@ register_shutdown_function(static function (): void {
 
 // ─── CORS ───────────────────────────────────────────────────────────────────
 //
-// Offen laut PRD 4.4: abgesichert wird über den Bearer-Token, nicht über den
+// Bewusst offen: abgesichert wird über den Bearer-Token, nicht über den
 // Origin. Bewusst ohne Allow-Credentials — das ginge mit "*" ohnehin nicht
 // und würde Cookies ins Spiel bringen, die die API gar nicht kennt.
 
@@ -175,7 +173,7 @@ function api_bearer_token(): string {
  * Ressource und Slug aus dem Pfad hinter api.php lesen.
  *
  * PATH_INFO ist der Normalfall (/api.php/pages/work/projekt-alpha). Fehlt es,
- * greift der Query-Parameter-Fallback aus PRD 4.4 (?resource=pages&slug=…).
+ * greift der Query-Parameter-Fallback (?resource=pages&slug=…).
  *
  * Bewusst kein rawurldecode(): PATH_INFO liefert der Server bereits dekodiert,
  * ein zweiter Durchgang würde %2F nachträglich zu einem Pfadtrenner machen.
@@ -352,7 +350,7 @@ function api_collect_pages(bool $include_drafts): array {
         ];
     }
 
-    // Sortierung nach order laut PRD; bei gleichem order entscheidet der Titel,
+    // Sortierung nach order; bei gleichem order entscheidet der Titel,
     // sonst hinge die Reihenfolge an der Reihenfolge des Verzeichnis-Scans.
     usort($pages, static function (array $a, array $b): int {
         return [$a['sort_order'], mb_strtolower($a['sort_title'])]
@@ -477,8 +475,8 @@ switch ($method) {
             api_fail(400, 'slug_immutable', 'Der Slug einer bestehenden Seite lässt sich nicht ändern.');
         }
 
-        // backup: Feature-PRD 6.3 sichert die Vorversion vor jedem Schreibzugriff
-        // über KI-Anbindung *und* API. Die Kennzeichnung lastEditedBy bleibt
+        // backup: die Vorversion wird vor jedem Schreibzugriff gesichert,
+        // bei KI-Anbindung *und* API. Die Kennzeichnung lastEditedBy bleibt
         // aussen vor — hier schreibt ein externer Client, nicht die KI.
         $opts = ['backup' => true];
         if ($parts['draft'] !== null) {

@@ -420,7 +420,7 @@ function cms_build_content_index(?string $dir = null, string $prefix = '', bool 
  * bei Navigation/Footer im Frontend. Zusätzlich ausgeschlossen: Seiten mit
  * "noindex" im robots-Feld — sie
  * dort zu listen wäre widersprüchlich zur eigenen Robots-Anweisung. Kein
- * Cache (bindende Entscheidung, s. Vault-Spec): der Index wird ohnehin bei
+ * Cache (bewusste Entscheidung): der Index wird ohnehin bei
  * jedem Seitenaufruf frisch gebaut.
  *
  * $site_url ohne abschliessenden Slash, wie SITE_URL in index.php.
@@ -926,7 +926,7 @@ function cms_history_restore(string $slug, ?string $stamp = null, ?string $dir =
 // ─── Landingpage-HTML ────────────────────────────────────────────────────────
 
 /**
- * Basis-Validierung für Landingpage-HTML vor dem Speichern (Abschnitt 6.3).
+ * Basis-Validierung für Landingpage-HTML vor dem Speichern.
  * Kein vollständiger Sanitizer/Parser — nur eine Tag-Blockliste passend zur
  * v1-Entscheidung "kein JS, keine externen Nachladevorgänge" (analog der
  * @import/url()-Blockliste bei cms_custom_css_safe()) plus eine grobe

@@ -3,7 +3,7 @@
  * 301-Redirect-Verwaltung.
  *
  * Zentrale Redirect-Tabelle als eigene JSON-Datei config/redirects.json,
- * nicht pro-Seite im Frontmatter (mit Raphael abgestimmt, 2026-09-23).
+ * nicht pro-Seite im Frontmatter.
  * Struktur/Lock-Muster 1:1 von lib/users.php übernommen:
  *
  *   - cms_redirects_open_locked()/_read_locked()/_write_locked()/_close_locked()
@@ -17,7 +17,7 @@
  *
  * Ein Eintrag: {id, from, to, created_at, created_by}. from/to sind interne
  * Pfade (führender "/", kein Schema/Host) — externe Redirect-Ziele sind
- * bewusst nicht Teil von v1 (Open-Redirect-Risiko, Spec Nicht-Ziele).
+ * bewusst nicht vorgesehen (Open-Redirect-Risiko).
  *
  * HTTP-Zugriff auf diesen Ordner ist per lib/.htaccess gesperrt, die Datei
  * config/redirects.json zusätzlich über das bereits bestehende, den ganzen

@@ -144,7 +144,7 @@ body {
     color: var(--color-text);
 }
 
-/* ─── Logo (Feature 13) ────────────────────────────────────────────────── */
+/* ─── Logo ─────────────────────────────────────────────────────────────── */
 .site-branding {
     display: flex;
     align-items: center;
@@ -169,7 +169,7 @@ body {
    "mittig" zentriert die Branding über die verbleibende Restfläche zwischen
    Nav und Containerrand, "rechts" tauscht die Reihenfolge und schiebt die
    Branding an den rechten Rand. Eine mögliche optische Kollision mit der Nav
-   bei "rechts" ist laut Spec (v0.2) bewusst offen für spätere Nachjustierung,
+   bei "rechts" ist bewusst offen für spätere Nachjustierung,
    kein eigener Mobile-Sonderfall (gilt unverändert auch unter 768px). */
 .site-header--mittig .site-branding,
 .site-header--mittig .site-name {
