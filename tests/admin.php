@@ -138,6 +138,8 @@ function build_webroot(string $repo_root, string $tmp_root, string $password, in
     copy($repo_root . '/lib/branding.php', $tmp_root . '/lib/branding.php');
     // Kategorienliste — admin.php bindet lib/categories.php zwingend ein.
     copy($repo_root . '/lib/categories.php', $tmp_root . '/lib/categories.php');
+    // Eigene Schriften — admin.php bindet lib/fonts.php zwingend ein.
+    copy($repo_root . '/lib/fonts.php', $tmp_root . '/lib/fonts.php');
     // Erweiterungs-Haken — index.php bindet lib/extensions.php zwingend ein.
     copy($repo_root . '/lib/extensions.php', $tmp_root . '/lib/extensions.php');
     // Handler-Helfer (guard(), post_*(), cfg_update()) — admin.php bindet
@@ -1130,6 +1132,57 @@ $creator_forbidden_post = request('POST', '/admin.php', [
 ]);
 is_same($creator_forbidden_post['status'], 403, 'auch der POST-Handler weist einen Content Creator ab, nicht nur die Anzeige');
 $cookie = $admin_cookie; // zurück zur Admin-Session
+
+group('Tab "Schriften"');
+
+// Content Creator zuerst, dessen Session ist hier noch gültig.
+$cookie = $creator_session_cookie;
+$creator_home_check = request('GET', '/admin.php')['body'];
+is_same(request('GET', '/admin.php?action=fonts')['status'], 403, 'Direktaufruf von action=fonts durch Content Creator liefert 403');
+foreach (['upload_font', 'delete_font'] as $font_key) {
+    $r = request('POST', '/admin.php', ['csrf_token' => csrf_from($creator_home_check), $font_key => '1']);
+    is_same($r['status'], 403, 'POST ' . $font_key . ' durch Content Creator liefert 403');
+}
+$cookie = $admin_cookie;
+
+$fonts_page = request('GET', '/admin.php?action=fonts')['body'];
+ok(str_contains($fonts_page, 'Schriftdatei hochladen'), 'Admin sieht den Tab "Schriften"');
+ok(str_contains($fonts_page, 'Noch keine eigenen Schriften installiert'), 'Liste ist anfangs leer');
+$fonts_csrf = csrf_from($fonts_page);
+$font_bytes = (string)file_get_contents($repo_root . '/assets/fonts/quicksand-latin-400-normal.woff2');
+$font_post = ['font_family' => 'Roboto Mono', 'font_weight' => '400', 'font_style' => 'normal', 'upload_font' => '1'];
+$font_upload = ['font_file' => ['name' => 'roboto.woff2', 'type' => 'font/woff2', 'data' => $font_bytes]];
+
+$r = upload_file('/admin.php', ['csrf_token' => 'falsches-token'] + $font_post, $font_upload);
+ok(str_contains($r['body'], 'Ungültiges Sicherheits-Token'), 'Upload ohne gültiges CSRF-Token wird abgewiesen');
+ok(!is_file($tmp_root . '/config/fonts.json'), 'dabei wird nichts gespeichert');
+
+$r = upload_file('/admin.php', ['csrf_token' => $fonts_csrf] + $font_post, []);
+ok(str_contains($r['body'], 'Bitte wähle eine Schriftdatei aus'), 'Upload ohne Datei meldet den Fehler');
+ok(str_contains($r['body'], 'value="Roboto Mono"'), 'Eingaben bleiben nach einem Fehler erhalten');
+
+$r = upload_file('/admin.php', ['csrf_token' => $fonts_csrf] + $font_post,
+    ['font_file' => ['name' => 'falsch.ttf', 'type' => 'font/ttf', 'data' => 'keine Schrift']]);
+ok(str_contains($r['body'], 'keine gültige .ttf-Schriftdatei'), 'ungültiger Inhalt wird abgewiesen');
+
+$r = upload_file('/admin.php', ['csrf_token' => $fonts_csrf] + $font_post,
+    ['font_file' => ['name' => 'gross.ttf', 'type' => 'font/ttf', 'data' => str_repeat('x', 2 * 1024 * 1024 + 10)]]);
+ok(str_contains($r['body'], 'größer als 2 MB') || str_contains($r['body'], 'Upload-Limit des Servers'), 'zu große Datei wird abgewiesen');
+
+$r = upload_file('/admin.php', ['csrf_token' => $fonts_csrf] + $font_post, $font_upload);
+ok(str_contains($r['body'], 'Schrift „Roboto Mono“ gespeichert.'), 'Upload meldet Erfolg');
+ok(str_contains($r['body'], 'name="delete_font"'), 'Eintrag mit Löschen-Button erscheint');
+ok(str_contains($r['body'], 'name="font_family" list="font_family_list"') && !str_contains($r['body'], 'value="Roboto Mono" required'), 'Maske ist nach Erfolg wieder leer');
+$font_stored = glob($tmp_root . '/assets/user-fonts/*.woff2');
+is_same(count($font_stored), 1, 'Datei liegt in assets/user-fonts/');
+ok(str_contains((string)file_get_contents($tmp_root . '/assets/user-fonts/fonts.css'), "font-family: 'Roboto Mono';"), 'fonts.css wurde erzeugt');
+
+preg_match('/name="font_id" value="([a-f0-9]+)"/', $r['body'], $font_match);
+$r = request('POST', '/admin.php', ['csrf_token' => $fonts_csrf, 'font_id' => ['x'], 'delete_font' => '1']);
+ok($r['status'] === 200 && str_contains($r['body'], 'Schriftdatei nicht gefunden'), 'Array als font_id führt zu einer Meldung, nicht zu HTTP 500');
+$r = request('POST', '/admin.php', ['csrf_token' => $fonts_csrf, 'font_id' => $font_match[1] ?? '', 'delete_font' => '1']);
+ok(str_contains($r['body'], 'Schriftdatei gelöscht.'), 'Löschen meldet Erfolg');
+is_same(glob($tmp_root . '/assets/user-fonts/*.woff2'), [], 'Datei ist entfernt');
 
 // ── Kategorien ──
 

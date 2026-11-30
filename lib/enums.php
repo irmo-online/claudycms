@@ -13,6 +13,7 @@ declare(strict_types=1);
  *   - LogoPosition   Logo-Position im Header
  *   - LogoDisplay    Logo allein oder neben dem Titel
  *   - SmtpSecurity   Verschlüsselung der SMTP-Verbindung
+ *   - FontStyle      Stil einer hochgeladenen Schriftdatei
  *
  * Die Werte sind Produktionsdaten: genau so stehen sie in config/users.json,
  * config/config.php und im Frontmatter der Seiten auf Kundeninstallationen.
@@ -146,6 +147,19 @@ enum LogoDisplay: string {
         return match ($this) {
             self::LogoOnly     => 'Nur Logo',
             self::LogoUndTitel => 'Logo + Titel',
+        };
+    }
+}
+
+/** Die Werte stehen so in config/fonts.json und im erzeugten CSS. */
+enum FontStyle: string {
+    case Normal = 'normal';
+    case Italic = 'italic';
+
+    public function label(): string {
+        return match ($this) {
+            self::Normal => 'Normal',
+            self::Italic => 'Kursiv',
         };
     }
 }

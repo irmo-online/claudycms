@@ -10,6 +10,11 @@ config/redirects.json
 # Laufzeitdaten: Zähler für Login- und Kontaktformular-Rate-Limits
 config/ratelimit/
 
+# Selbst hochgeladene Schriften und ihre Daten (Laufzeitdaten)
+config/fonts.json
+assets/user-fonts/*
+!assets/user-fonts/.htaccess
+
 # Lokale Claude-Code-Dateien
 CLAUDE.md
 .claude/
