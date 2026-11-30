@@ -66,6 +66,13 @@ require_once __DIR__ . '/lib/redirects.php';
 // Kategorienliste und Slug-Helfer.
 require_once __DIR__ . '/lib/categories.php';
 
+// Selbst hochgeladene Schriftarten. Braucht FontStyle aus lib/enums.php.
+require_once __DIR__ . '/lib/fonts.php';
+// Eine Schriftauswahl aus dem Admin landet in derselben Vorversions-Reihe wie
+// die Style-Änderungen der KI.
+require_once __DIR__ . '/lib/styles.php';
+require_once __DIR__ . '/lib/font-zip.php';
+
 // post_*(), guard(), cfg_update() — Helfer für die POST-Handler unten.
 require_once __DIR__ . '/lib/admin/helpers.php';
 
@@ -78,6 +85,7 @@ require_once __DIR__ . '/lib/admin/handlers-users.php';
 require_once __DIR__ . '/lib/admin/handlers-redirects.php';
 require_once __DIR__ . '/lib/admin/handlers-categories.php';
 require_once __DIR__ . '/lib/admin/handlers-branding.php';
+require_once __DIR__ . '/lib/admin/handlers-fonts.php';
 
 // Zeilen, Sortierung und Filter für den Tab "Alle Seiten".
 require_once __DIR__ . '/lib/admin/page-list.php';
@@ -232,6 +240,9 @@ if ($action === 'site') {
 if ($action === 'settings') {
     require_role('settings');
 }
+if ($action === 'fonts') {
+    require_role('settings');
+}
 
 // Landingpage-Vorschau im Editor: eigenes Dokument mit eigener CSP statt der
 // Admin-Seite, läuft deshalb vor den POST-Handlern und kehrt nicht zurück.
@@ -286,6 +297,11 @@ $post_handlers = [
     'rename_category'        => handle_rename_category(...),
     'delete_category'        => handle_delete_category(...),
     'save_category_settings' => handle_save_category_settings(...),
+    // Schriften
+    'save_font_assignments'  => handle_save_font_assignments(...),
+    'upload_font'            => handle_upload_font(...),
+    'upload_font_zip'        => handle_upload_font_zip(...),
+    'delete_font'            => handle_delete_font(...),
     // Redirects
     'create_redirect'        => handle_create_redirect(...),
     'delete_redirect'        => handle_delete_redirect(...),
@@ -306,6 +322,7 @@ if ($post_key !== null) {
     unset($result);
 } else {
     $message = admin_page_created_message($action);
+    $error   = admin_post_too_large_error();
 }
 unset($post_handlers, $post_key);
 
@@ -322,6 +339,7 @@ $admin_views = [
     'profile'   => 'profile',
     'users'     => 'users',
     'redirects' => 'redirects',
+    'fonts'     => 'fonts',
     'ai'        => 'ai',
 ];
 $view = $admin_views[$action] ?? null;

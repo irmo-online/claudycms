@@ -9,8 +9,9 @@
  * es gibt (anders als bei Bildern) keine bestehende Admin-Funktion,
  * auf der aufgebaut werden könnte.
  *
- *   - cms_get_style_tokens()        Lesen der zehn :root-Variablen
- *   - cms_update_style_tokens()     Validieren + Schreiben (nur der :root-Block)
+ *   - cms_get_style_tokens()        Lesen der zehn wirksamen Werte
+ *   - cms_update_style_tokens()     Validieren + Schreiben
+ *   - cms_style_assign_fonts()      Schriftauswahl mit Vorversion speichern
  *   - cms_get_custom_css()          Lesen von assets/custom.css
  *   - cms_update_custom_css()       Validieren + Schreiben (komplette Datei)
  *   - cms_style_history_*()         Vorversionen + Undo für beide Ziele
@@ -18,6 +19,12 @@
  * Anders als lib/content.php braucht diese Bibliothek keine Frontmatter- oder
  * Seiten-Logik und bindet lib/content.php deshalb bewusst nicht ein — analog
  * zu lib/media.php stehen alle drei Dateien unabhängig nebeneinander.
+ *
+ * --font-heading und --font-body sind eine Ausnahme: die Auswahl liegt in
+ * config/fonts.json (lib/fonts.php) und überschreibt über fonts.css den Wert
+ * aus style.css. Admin und KI ändern damit dieselbe Auswahl. Alle
+ * Token-Funktionen brauchen deshalb lib/enums.php und lib/fonts.php; wer nur
+ * das freie CSS liest (index.php), braucht beides nicht.
  *
  * Style-Änderungen wirken sofort auf die Live-Website, es gibt keinen
  * draft-ähnlichen Vorschau-Modus (Abschnitt 0 Punkt 9) — Backup +
@@ -60,16 +67,9 @@ if (!defined('CMS_STYLE_TOKEN_KEYS')) {
     ]);
 }
 
-// Whitelist bereits selbst gehosteter Font-Stacks (Abschnitt 6.2),
-// wörtlich identisch zu den Werten in assets/style.css. Beide Font-Variablen
-// teilen sich dieselbe Liste — Claude darf z.B. auch Quicksand für
-// --font-heading eintragen, nur ein dritter, nicht selbst gehosteter Font
-// waere ein Fehler.
-if (!defined('CMS_STYLE_FONT_WHITELIST')) {
-    define('CMS_STYLE_FONT_WHITELIST', [
-        "'League Spartan', 'Helvetica Neue', Helvetica, Arial, sans-serif",
-        "'Quicksand', 'Helvetica Neue', Helvetica, Arial, sans-serif",
-    ]);
+/** Die Token, deren Wert eine Schrift ist, mit ihrem Bereich in lib/fonts.php. */
+if (!defined('CMS_STYLE_FONT_SLOTS')) {
+    define('CMS_STYLE_FONT_SLOTS', ['--font-heading' => 'heading', '--font-body' => 'body']);
 }
 
 // Aufbewahrung der Style-Vorversionen, identische Regel wie content/.history
@@ -85,6 +85,22 @@ if (!defined('CMS_STYLE_HISTORY_MAX_AGE')) {
 /** Einheitliches Fehlerformat, analog cms_crud_error() / cms_media_error(). */
 function cms_style_error(string $code, string $message): array {
     return ['ok' => false, 'code' => $code, 'error' => $message];
+}
+
+// ─── Erlaubte Fonts ─────────────────────────────────────────────────────────
+
+/**
+ * Die erlaubten Werte für --font-heading und --font-body: mitgelieferte und im
+ * Admin installierte Schriften, jeweils mit Ersatzschriften.
+ *
+ * @return array<string, string> Wert => Familie
+ */
+function cms_style_font_options(): array {
+    $options = [];
+    foreach (cms_font_choices(cms_fonts_load()['files']) as $family) {
+        $options[cms_font_stack($family)] = $family;
+    }
+    return $options;
 }
 
 // ─── Token-Validierung ────────────────────────────────────────────────────────
@@ -107,7 +123,7 @@ function cms_style_value_safe(string $value): bool {
 
 /**
  * Validiert einen einzelnen Token-Schlüssel/Wert. Font-Variablen zusätzlich
- * gegen CMS_STYLE_FONT_WHITELIST, alle anderen nur gegen den
+ * gegen cms_style_font_options(), alle anderen nur gegen den
  * Injection-Zeichen-Check.
  */
 function cms_style_validate_token(string $key, string $value): array {
@@ -123,11 +139,11 @@ function cms_style_validate_token(string $key, string $value): array {
         return cms_style_error('invalid_value', 'Der Wert für ' . $key . ' darf nicht leer sein.');
     }
 
-    if (($key === '--font-heading' || $key === '--font-body') && !in_array($value, CMS_STYLE_FONT_WHITELIST, true)) {
+    if (isset(CMS_STYLE_FONT_SLOTS[$key]) && !isset(cms_style_font_options()[$value])) {
         return cms_style_error(
             'invalid_font',
-            'Nicht erlaubter Font für ' . $key . '. Erlaubt sind nur bereits selbst gehostete Fonts: '
-                . implode(' / ', CMS_STYLE_FONT_WHITELIST) . '.'
+            'Nicht erlaubter Font für ' . $key . '. Erlaubt sind nur selbst gehostete Fonts: '
+                . implode(' / ', array_keys(cms_style_font_options())) . '. Neue Schriften lassen sich nur im Admin installieren.'
         );
     }
 
@@ -177,8 +193,9 @@ function cms_style_parse_declarations(string $inner): array {
 }
 
 /**
- * Liest die aktuellen Werte der zehn bekannten Design-Tokens aus
- * assets/style.css (Abschnitt 5.1).
+ * Liest die wirksamen Werte der zehn bekannten Design-Tokens aus
+ * assets/style.css. Bei den Schriften gilt die Auswahl aus config/fonts.json,
+ * sofern es eine gibt.
  *
  * Fehlt die Datei oder der :root-Block, liefert die Funktion ein leeres
  * Array zurück — im Normalbetrieb sollte das nie vorkommen, style.css ist
@@ -204,6 +221,12 @@ function cms_get_style_tokens(): array {
             $tokens[$key] = $parsed[$key];
         }
     }
+    $assignments = cms_fonts_load()['assignments'];
+    foreach (CMS_STYLE_FONT_SLOTS as $key => $slot) {
+        if ($assignments[$slot] !== '' && isset($tokens[$key])) {
+            $tokens[$key] = cms_font_stack($assignments[$slot]);
+        }
+    }
     return $tokens;
 }
 
@@ -227,8 +250,10 @@ function cms_style_render_root_block(array $tokens): string {
  * $changes ist eine Teilmenge der bekannten Schlüssel, z.B.
  * ['--color-link' => '#0033aa']. Validiert wird alles VOR dem ersten
  * Schreibzugriff (kein Teil-Update bei einem ungültigen Schlüssel mittendrin)
- * — anschliessend Backup von style.css, dann wird ausschliesslich der
+ * — anschliessend Backup, dann wird in style.css ausschliesslich der
  * :root-Block ersetzt, der Rest der Datei bleibt Byte für Byte unangetastet.
+ * Die beiden Schrift-Token gehen in die Auswahl (config/fonts.json) und lassen
+ * style.css unberührt.
  *
  * @param array<string, string> $changes
  * @return array{ok: true, changed: array<string, string>}|array{ok: false, code: string, error: string}
@@ -259,20 +284,73 @@ function cms_update_style_tokens(array $changes): array {
         return cms_style_error('io_error', 'Der :root-Block in assets/style.css wurde nicht gefunden.');
     }
 
-    if (cms_style_history_backup('tokens', CMS_STYLE_CSS_FILE) === false) {
+    $fonts   = [];
+    $options = cms_style_font_options();
+    foreach (CMS_STYLE_FONT_SLOTS as $key => $slot) {
+        if (isset($validated[$key])) {
+            $fonts[$slot] = $options[$validated[$key]];
+        }
+    }
+    $css_changes = array_diff_key($validated, CMS_STYLE_FONT_SLOTS);
+
+    $backup = cms_style_history_backup('tokens', CMS_STYLE_CSS_FILE);
+    if ($backup === false || ($fonts !== [] && !cms_style_history_save_fonts($backup))) {
         return cms_style_error('backup_failed', 'Der aktuelle Stand liess sich nicht sichern. Es wurde nichts geändert.');
     }
 
-    $current   = cms_style_parse_declarations($block['inner']);
-    $new_block = cms_style_render_root_block(array_merge($current, $validated));
-    $new_raw   = substr_replace($raw, $new_block, $block['start'], $block['end'] - $block['start']);
+    // Die Schriften zuerst: scheitert das, ist noch gar nichts geändert.
+    if ($fonts !== []) {
+        $saved = cms_fonts_assign($fonts);
+        if (!$saved['ok']) {
+            cms_style_history_remove($backup);
+            return cms_style_error($saved['code'], $saved['error']);
+        }
+    }
 
-    if (file_put_contents(CMS_STYLE_CSS_FILE, $new_raw, LOCK_EX) === false) {
-        return cms_style_error('io_error', 'assets/style.css konnte nicht geschrieben werden.');
+    if ($css_changes !== []) {
+        $current   = cms_style_parse_declarations($block['inner']);
+        $new_block = cms_style_render_root_block(array_merge($current, $css_changes));
+        $new_raw   = substr_replace($raw, $new_block, $block['start'], $block['end'] - $block['start']);
+
+        if (file_put_contents(CMS_STYLE_CSS_FILE, $new_raw, LOCK_EX) === false) {
+            return cms_style_error('io_error', 'assets/style.css konnte nicht geschrieben werden.');
+        }
     }
     cms_style_history_prune('tokens');
 
     return ['ok' => true, 'changed' => $validated];
+}
+
+/**
+ * Speichert eine Schriftauswahl aus dem Admin. Ändert sich dabei die Schrift
+ * für Überschriften oder Fließtext, entsteht wie bei update_styles eine
+ * Vorversion, damit restore_styles immer die wirklich letzte Änderung
+ * zurücknimmt. Der Seitenname gehört nicht zu den Design-Tokens.
+ *
+ * @param array<string, string> $changes Bereich => Familie
+ * @return array{ok: true}|array{ok: false, code: string, error: string}
+ */
+function cms_style_assign_fonts(array $changes): array {
+    $current = cms_fonts_load()['assignments'];
+    $touched = false;
+    foreach (CMS_STYLE_FONT_SLOTS as $slot) {
+        $touched = $touched || (isset($changes[$slot]) && $changes[$slot] !== $current[$slot]);
+    }
+    if (!$touched) {
+        return cms_fonts_assign($changes);
+    }
+
+    $backup = cms_style_history_backup('tokens', CMS_STYLE_CSS_FILE);
+    if ($backup === false || !cms_style_history_save_fonts($backup)) {
+        return cms_style_error('backup_failed', 'Der aktuelle Stand liess sich nicht sichern. Es wurde nichts geändert.');
+    }
+    $result = cms_fonts_assign($changes);
+    if (!$result['ok']) {
+        cms_style_history_remove($backup);
+        return $result;
+    }
+    cms_style_history_prune('tokens');
+    return $result;
 }
 
 // ─── Freies CSS lesen & schreiben ───────────────────────────────────────────────
@@ -381,18 +459,61 @@ function cms_style_history_backup(string $target, string $file): string|false {
         return false;
     }
 
-    // Sekundengenauer Stempel, Suffix bei Kollision — identisches Muster wie
-    // cms_history_backup(), sortiert lexikografisch weiterhin chronologisch.
-    $stamp  = date('Y-m-d_His');
-    $target_file = $dir . '/' . $stamp . '.css';
-    for ($i = 1; $i < 100 && file_exists($target_file); $i++) {
-        $target_file = $dir . '/' . $stamp . '-' . $i . '.css';
+    // Sekundengenauer Stempel, ab der zweiten Sicherung je Sekunde mit Nummer.
+    // Die Nummer zählt immer über die höchste vorhandene hinaus: eine beim
+    // Aufräumen frei gewordene würde die neue Sicherung als alt einsortieren.
+    $stamp = date('Y-m-d_His');
+    $last  = -1;
+    foreach (glob($dir . '/' . $stamp . '*.css') ?: [] as $existing) {
+        $last = max($last, cms_style_history_order(basename($existing, '.css'))[1]);
     }
+    $target_file = $dir . '/' . $stamp . ($last < 0 ? '' : '-' . ($last + 1)) . '.css';
     if (file_exists($target_file) || !@copy($file, $target_file)) {
         return false;
     }
 
     return $target_file;
+}
+
+// Eine Token-Vorversion hat nur dann eine Beilage mit der Schriftauswahl, wenn
+// die Änderung danach die Schriften betraf. Ohne Beilage lässt ein Restore die
+// Auswahl in Ruhe.
+
+function cms_style_history_fonts_file(string $backup): string {
+    return substr($backup, 0, -strlen('.css')) . '.fonts.json';
+}
+
+/** Legt die jetzige Auswahl für Überschriften und Fließtext neben die Vorversion. */
+function cms_style_history_save_fonts(string $backup): bool {
+    $assignments = array_intersect_key(cms_fonts_load()['assignments'], array_flip(CMS_STYLE_FONT_SLOTS));
+    return @file_put_contents(cms_style_history_fonts_file($backup), json_encode($assignments), LOCK_EX) !== false;
+}
+
+/** @return array<string, string>|null null ohne Beilage */
+function cms_style_history_load_fonts(string $backup): ?array {
+    $file = cms_style_history_fonts_file($backup);
+    $data = is_file($file) ? json_decode((string)@file_get_contents($file), true) : null;
+    return is_array($data)
+        ? array_filter(array_intersect_key($data, array_flip(CMS_STYLE_FONT_SLOTS)), 'is_string')
+        : null;
+}
+
+/** Entfernt eine Vorversion samt Beilage. */
+function cms_style_history_remove(string $backup): bool {
+    @unlink(cms_style_history_fonts_file($backup));
+    return @unlink($backup);
+}
+
+/**
+ * Sortierschlüssel einer Vorversion: Zeitstempel und Nummer. Ein reiner
+ * Textvergleich hielte "…-10" für älter als "…-2".
+ *
+ * @return array{0: string, 1: int}
+ */
+function cms_style_history_order(string $stamp): array {
+    return preg_match('/^(\d{4}-\d{2}-\d{2}_\d{6})(?:-(\d+))?\z/', $stamp, $m) === 1
+        ? [$m[1], (int)($m[2] ?? 0)]
+        : [$stamp, 0];
 }
 
 /**
@@ -416,7 +537,8 @@ function cms_style_history_list(string $target): array {
         ];
     }
 
-    usort($versions, static fn(array $a, array $b): int => strcmp($b['stamp'], $a['stamp']));
+    usort($versions, static fn(array $a, array $b): int =>
+        cms_style_history_order($b['stamp']) <=> cms_style_history_order($a['stamp']));
     return $versions;
 }
 
@@ -437,7 +559,7 @@ function cms_style_history_prune(string $target, ?int $keep = null, ?int $max_ag
         if ($i < $keep && $version['time'] >= $cutoff) {
             continue;
         }
-        if (@unlink($version['file'])) {
+        if (cms_style_history_remove($version['file'])) {
             $removed++;
         }
     }
@@ -467,8 +589,12 @@ function cms_style_target_file(string $target): string|false {
  * cms_style_history_list(), ob überhaupt eine Vorversion existiert, und
  * formuliert die passende Fehlermeldung selbst — die zwei Ziele hier sind
  * fest bekannt, anders als ein beliebiger Seiten-Slug.
+ *
+ * @param list<string> $missing Familien aus der Vorversion, die es nicht mehr
+ *                              gibt. Dort gilt danach der Wert aus style.css.
  */
-function cms_style_history_restore(string $target): bool {
+function cms_style_history_restore(string $target, array &$missing = []): bool {
+    $missing = [];
     $file = cms_style_target_file($target);
     if ($file === false) {
         return false;
@@ -485,8 +611,28 @@ function cms_style_history_restore(string $target): bool {
         return false;
     }
 
-    if (is_file($file) && cms_style_history_backup($target, $file) === false) {
-        return false;
+    $fonts  = $target === 'tokens' ? cms_style_history_load_fonts($latest['file']) : null;
+    $backup = null;
+    if (is_file($file)) {
+        $backup = cms_style_history_backup($target, $file);
+        if ($backup === false || ($fonts !== null && !cms_style_history_save_fonts($backup))) {
+            return false;
+        }
+    }
+    if ($fonts !== null) {
+        $choices = cms_font_choices(cms_fonts_load()['files']);
+        foreach ($fonts as $slot => $family) {
+            if ($family !== '' && !in_array($family, $choices, true)) {
+                $missing[]    = $family;
+                $fonts[$slot] = '';
+            }
+        }
+        if (!cms_fonts_assign($fonts)['ok']) {
+            if ($backup !== null) {
+                cms_style_history_remove($backup);
+            }
+            return false;
+        }
     }
     if (file_put_contents($file, $raw, LOCK_EX) === false) {
         return false;

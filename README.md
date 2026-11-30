@@ -20,6 +20,7 @@ Für Portfolio-Seiten, kleine Unternehmens- und Freelancer-Websites und alle Pro
 - **SEO:** Sitemap, `robots.txt`, Canonical, Open Graph und Twitter Cards, Search-Console-Verifizierung, Lazy Loading für Bilder, eigene 404-Seite.
 - **Benutzer und Rollen:** Admin und Content Creator, Einladung per Mail, Passwort-Reset.
 - **Kontaktformular** mit SMTP-Versand (PHPMailer).
+- **Eigene Schriften:** Im Admin die ZIP von Google Fonts oder einzelne `.woff2`- und `.ttf`-Dateien hochladen und für Überschriften, Fließtext und Seitenname auswählen.
 - **Datenschutz:** selbst gehostete Schriftarten, kein externes Tracking.
 - **KI-Anbindung (MCP).** Über `mcp.php` kann ein MCP-fähiger Client wie Claude Seiten, Kategorien, Bilder, Design und Redirects pflegen. Der Zugang läuft über einen personengebundenen Connector-Token. Änderungen der KI landen standardmäßig als Entwurf, die Vorversion wird unter `content/.history/` gesichert, Schreibzugriffe sind ratenbegrenzt.
 - **REST-API** unter `api.php` für externe Clients (Bearer-Token).
@@ -31,9 +32,9 @@ Passwort-Hashing mit bcrypt, CSRF-Schutz auf allen Formularen, Schutz vor Sessio
 
 ## Installation
 
-Voraussetzungen: PHP 8.1 oder neuer, Apache mit `mod_rewrite` (nginx mit entsprechender Konfiguration geht auch), keine Datenbank.
+Voraussetzungen: PHP 8.1 oder neuer, Apache mit `mod_rewrite` (nginx mit entsprechender Konfiguration geht auch), keine Datenbank. Für den ZIP-Import von Schriften zusätzlich die PHP-Erweiterung `zip`, alles andere läuft ohne sie.
 
-1. Alle Dateien auf den Webserver hochladen. Die Ordner `config/`, `content/` und `assets/images/` müssen für PHP beschreibbar sein.
+1. Alle Dateien auf den Webserver hochladen. Die Ordner `config/`, `content/`, `assets/images/` und `assets/user-fonts/` müssen für PHP beschreibbar sein.
 2. `https://deine-domain.tld/install.php` aufrufen. Das Formular legt `config/config.php` und den ersten Admin-Account an.
 3. `install.php` vom Server löschen. Der Abschlussbildschirm weist darauf hin.
 4. Unter `/admin.php` anmelden.
@@ -42,7 +43,19 @@ Wer lieber von Hand konfiguriert: `config/config.example.php` nach `config/confi
 
 ## Updates
 
-ClaudyCMS aktualisiert sich nicht selbst. Neue Versionen erscheinen als [GitHub-Releases](../../releases). Zum Aktualisieren die Dateien per FTP über die bestehende Installation kopieren und dabei `config/`, `content/` und `assets/images/` nicht überschreiben. Ältere Dateien, die in einer neuen Version weggefallen sind, bleiben liegen und können von Hand gelöscht werden. Vor jedem Update ein Backup anlegen.
+ClaudyCMS aktualisiert sich nicht selbst. Neue Versionen erscheinen als [GitHub-Releases](../../releases). Zum Aktualisieren die Dateien per FTP über die bestehende Installation kopieren und dabei `config/`, `content/`, `assets/images/` und `assets/user-fonts/` weder überschreiben noch löschen. Manche Programme ersetzen beim Kopieren ganze Ordner: Dann gingen eigene Schriften verloren. Ältere Dateien, die in einer neuen Version weggefallen sind, bleiben liegen und können von Hand gelöscht werden. Vor jedem Update ein Backup anlegen.
+
+## Eigene Schriften
+
+Unter „Website & SEO“ → „Schriften“ (nur Admin):
+
+1. **ZIP importieren:** Die ZIP von [Google Fonts](https://fonts.google.com) unverändert hochladen, auch mit mehreren Familien. Name, Stärke und Stil kommen aus den Dateien, der Lizenztext wird mitgespeichert. Gibt es variable Dateien, ersetzen sie die passenden Einzelschnitte.
+2. **Oder einzeln hochladen:** `.woff2` oder `.ttf` mit Name, Stärke und Stil.
+3. **Auswählen:** für Überschriften (gilt auch für die Navigation), Fließtext und Seitenname. Regeln in `custom.css` haben Vorrang.
+
+Wie groß ein Upload sein darf, bestimmen `upload_max_filesize` und `post_max_size` des Servers. Der Admin zeigt den Wert an. Je Schriftdatei gilt zusätzlich eine Grenze von 2 MB. Die Dateien liefert dein eigener Server aus, beim Seitenaufruf entsteht keine Verbindung zu Google. Prüfe, ob die Lizenz einer Schrift diese Nutzung erlaubt.
+
+Die KI-Anbindung kann installierte Schriften für Überschriften und Fließtext auswählen, aber keine installieren oder löschen.
 
 ## KI-Anbindung einrichten
 
@@ -66,6 +79,7 @@ ClaudyCMS/
 │   ├── security.php   Session, CSRF, Rate-Limiting, Security-Header
 │   ├── users.php      Benutzer, Rollen, Token
 │   ├── media.php, styles.php, redirects.php, categories.php, branding.php
+│   ├── fonts.php, font-zip.php   Eigene Schriften und ZIP-Import
 │   ├── enums.php      Rollen, Status und weitere feste Wertebereiche
 │   ├── admin/         POST-Handler des Admin-Backends
 │   ├── views/         Templates (Admin und Anmeldung)
@@ -110,7 +124,7 @@ Siehe [CONTRIBUTING.md](CONTRIBUTING.md). Fehler und Wünsche gehören in die Is
 
 ## Drittkomponenten
 
-- [PHPMailer](https://github.com/PHPMailer/PHPMailer) (`lib/phpmailer/`) unter der LGPL 2.1.
+- [PHPMailer](https://github.com/PHPMailer/PHPMailer) (`lib/phpmailer/`) unter der LGPL 2.1, siehe [lib/phpmailer/LICENSE](lib/phpmailer/LICENSE).
 - Die Schriften League Spartan und Quicksand (`assets/fonts/`) unter der SIL Open Font License 1.1, siehe [assets/fonts/LICENSE.md](assets/fonts/LICENSE.md).
 
 ## Hinweis

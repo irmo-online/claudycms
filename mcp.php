@@ -58,6 +58,7 @@ require __DIR__ . '/lib/enums.php';
 require __DIR__ . '/lib/content.php';
 require __DIR__ . '/lib/media.php';
 require __DIR__ . '/lib/styles.php';
+require __DIR__ . '/lib/fonts.php';
 require __DIR__ . '/lib/users.php';
 require __DIR__ . '/lib/redirects.php';
 require __DIR__ . '/lib/config.php';
@@ -464,12 +465,10 @@ function mcp_tool_definitions(): array {
     $image_filename_desc = 'Der Dateiname des Bildes in assets/images/, z. B. '
         . '"produktfoto.jpg". Mit list_images lässt sich nachsehen, welche Bilder es gibt.';
 
-    // Beschreibung der Font-Whitelist wird aus CMS_STYLE_FONT_WHITELIST (lib/styles.php)
-    // gebaut statt fest eingetippt — bleibt so automatisch konsistent, falls die Liste
-    // sich künftig ändert (Abschnitt 8: weitere selbst gehostete Fonts).
-    $style_font_desc = 'Erlaubt sind ausschließlich bereits selbst gehostete Fonts, jeweils '
-        . 'mit vollständiger Fallback-Kette wie in get_styles zu sehen: "'
-        . implode('" oder "', CMS_STYLE_FONT_WHITELIST) . '".';
+    // Die erlaubten Fonts hängen davon ab, was im Admin installiert ist.
+    $style_font_desc = 'Erlaubt sind ausschließlich selbst gehostete Fonts, jeweils '
+        . 'mit vollständiger Fallback-Kette: "'
+        . implode('" oder "', array_keys(cms_style_font_options())) . '".';
 
     $style_token_descriptions = [
         '--color-bg'         => 'Hintergrundfarbe der Website (CSS-Farbwert, z. B. #ffffff oder rgb(...)).',
@@ -478,7 +477,8 @@ function mcp_tool_definitions(): array {
         '--color-border'     => 'Farbe von Trennlinien und Rahmen.',
         '--color-link'       => 'Farbe von Links im Fließtext.',
         '--color-link-hover' => 'Farbe von Links beim Überfahren mit der Maus (Hover).',
-        '--font-heading'     => 'Schriftart für Überschriften. ' . $style_font_desc,
+        '--font-heading'     => 'Schriftart für Überschriften und Navigation, auch für den Seitennamen, '
+            . 'sofern im Admin keine eigene Schrift dafür gewählt ist. ' . $style_font_desc,
         '--font-body'        => 'Schriftart für den Fließtext. ' . $style_font_desc,
         '--max-width'        => 'Maximale Breite des Seiteninhalts (CSS-Längenangabe, z. B. 1100px).',
         '--header-height'    => 'Höhe des Headers (CSS-Längenangabe, z. B. 80px).',
@@ -747,7 +747,7 @@ function mcp_tool_definitions(): array {
         [
             'name'        => 'get_styles',
             'description' => 'Liest die aktuellen Design-Tokens der Website: Farben, Fonts und '
-                . 'Layout-Grundmaße (die zehn Variablen im :root-Block von assets/style.css).',
+                . 'Layout-Grundmaße (zehn CSS-Variablen). Bei den Fonts gilt auch eine Auswahl aus dem Admin.',
             'inputSchema' => [
                 'type'                 => 'object',
                 'properties'           => new stdClass(),
@@ -758,8 +758,10 @@ function mcp_tool_definitions(): array {
             'name'        => 'update_styles',
             'description' => 'Ändert einzelne Design-Tokens der Website, z. B. Akzentfarbe oder '
                 . 'Schriftart. Rufe zuerst get_styles auf, um die aktuellen Werte und die exakte '
-                . 'Fallback-Kette der erlaubten Fonts zu sehen. Nur bereits selbst gehostete Fonts '
-                . 'sind erlaubt. Wirkt sofort auf die Live-Website, es gibt keinen Entwurfsmodus wie bei Seiten.',
+                . 'Fallback-Kette der Fonts zu sehen. Erlaubt sind nur selbst gehostete Fonts: die '
+                . 'mitgelieferten und die im Admin installierten (siehe Beschreibung der Font-Felder). '
+                . 'Neue Schriften kannst du nicht installieren, das geht nur im Admin unter '
+                . '„Website & SEO“ → „Schriften“. Wirkt sofort auf die Live-Website, es gibt keinen Entwurfsmodus wie bei Seiten.',
             'inputSchema' => [
                 'type'                 => 'object',
                 'properties'           => $style_token_properties,
@@ -803,8 +805,9 @@ function mcp_tool_definitions(): array {
             'name'        => 'restore_styles',
             'description' => 'Macht die letzte Änderung an den Design-Tokens oder am freien CSS '
                 . 'rückgängig — stellt die jeweils jüngste gesicherte Vorversion wieder her. '
-                . 'Es gibt keine Admin-Oberfläche für Styles, dieses Tool ist der einzige Weg, '
-                . 'eine KI-Style-Änderung zurückzunehmen.',
+                . 'Eine im Admin geänderte Schrift für Überschriften oder Fließtext zählt dabei als '
+                . 'Änderung an den Design-Tokens. Im Admin lassen sich Style-Änderungen nicht '
+                . 'zurücknehmen.',
             'inputSchema' => [
                 'type'       => 'object',
                 'properties' => [
@@ -1375,7 +1378,8 @@ function mcp_tool_restore_styles(array $args): never {
 
     mcp_guard_write_limit();
 
-    if (!cms_style_history_restore($target)) {
+    $missing = [];
+    if (!cms_style_history_restore($target, $missing)) {
         mcp_tool_error('Die Wiederherstellung ist fehlgeschlagen.');
     }
 
@@ -1384,6 +1388,10 @@ function mcp_tool_restore_styles(array $args): never {
         "Die letzte Änderung an {$label} wurde rückgängig gemacht und ist sofort live sichtbar. "
         . 'Der überschriebene Stand wurde vor dem Zurücksetzen selbst gesichert und lässt sich '
         . 'mit einem weiteren Aufruf von restore_styles ebenfalls wiederherstellen.'
+        . ($missing !== []
+            ? ' Hinweis: Nicht mehr installiert und deshalb nicht wiederhergestellt: ' . implode(', ', array_unique($missing))
+                . '. Dort gilt jetzt die Schrift aus style.css.'
+            : '')
     );
 }
 
