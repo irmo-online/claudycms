@@ -76,6 +76,9 @@ require_once __DIR__ . '/lib/fonts.php';
 require_once __DIR__ . '/lib/styles.php';
 require_once __DIR__ . '/lib/font-zip.php';
 
+// Update per ZIP-Upload, nur mit Schalter in config/config.php.
+require_once __DIR__ . '/lib/update.php';
+
 // post_*(), guard(), cfg_update() — Helfer für die POST-Handler unten.
 require_once __DIR__ . '/lib/admin/helpers.php';
 
@@ -89,6 +92,7 @@ require_once __DIR__ . '/lib/admin/handlers-redirects.php';
 require_once __DIR__ . '/lib/admin/handlers-categories.php';
 require_once __DIR__ . '/lib/admin/handlers-branding.php';
 require_once __DIR__ . '/lib/admin/handlers-fonts.php';
+require_once __DIR__ . '/lib/admin/handlers-update.php';
 
 // Zeilen, Sortierung und Filter für den Tab "Alle Seiten".
 require_once __DIR__ . '/lib/admin/page-list.php';
@@ -246,6 +250,9 @@ if ($action === 'settings') {
 if ($action === 'fonts') {
     require_role('settings');
 }
+if ($action === 'update') {
+    require_role('settings');
+}
 
 // Landingpage-Vorschau im Editor: eigenes Dokument mit eigener CSP statt der
 // Admin-Seite, läuft deshalb vor den POST-Handlern und kehrt nicht zurück.
@@ -310,6 +317,9 @@ $post_handlers = [
     // Redirects
     'create_redirect'        => handle_create_redirect(...),
     'delete_redirect'        => handle_delete_redirect(...),
+    // Update per ZIP
+    'update_upload'          => handle_update_upload(...),
+    'update_restore'         => handle_update_restore(...),
 ];
 
 $post_key = array_key_first(array_intersect_key($post_handlers, $_POST));
@@ -346,6 +356,7 @@ $admin_views = [
     'redirects' => 'redirects',
     'fonts'     => 'fonts',
     'ai'        => 'ai',
+    'update'    => 'update',
 ];
 $view = $admin_views[$action] ?? null;
 unset($admin_views);

@@ -7,6 +7,10 @@ config/users.json
 # 301-Redirect-Tabelle (Laufzeitdaten)
 config/redirects.json
 
+# Sicherung und Temp-Ordner des Updates per ZIP (Laufzeitdaten)
+config/update-backup/
+config/update-tmp-*/
+
 # Laufzeitdaten: Zähler für Login- und Kontaktformular-Rate-Limits
 config/ratelimit/
 

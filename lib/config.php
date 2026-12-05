@@ -72,6 +72,8 @@ const CMS_CONFIG_DEFAULTS = [
     'categories'         => [],
     'categories_show_on_page' => false,
     'redirect_www_variant'    => false,
+    // Nur per FTP in config/config.php zu setzen, siehe lib/update.php.
+    'update_upload_enabled'   => false,
 ];
 
 /**
