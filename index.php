@@ -89,6 +89,18 @@ if (SITE_DOMAIN !== '') {
     exit('Konfigurationsfehler: In den Website-Einstellungen ist keine Domain hinterlegt (site_domain).');
 }
 
+// Andere Schreibweise der Domain (mit oder ohne www) auf die eingetragene
+// umleiten, wenn das in "Website & SEO" eingeschaltet ist. Nur GET und HEAD:
+// ein umgeleiteter POST (Kontaktformular) käme ohne seine Daten an.
+if (!empty($_cms_cfg['redirect_www_variant'])
+    && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
+    $www_target = cms_www_redirect_target($http_host, SITE_DOMAIN, (string)($_SERVER['REQUEST_URI'] ?? '/'));
+    if ($www_target !== null) {
+        header('Location: ' . $www_target, true, 301);
+        exit;
+    }
+}
+
 // Security-Header setzen, bevor irgendetwas ausgegeben wird
 cms_send_security_headers(SITE_URL, false);
 
