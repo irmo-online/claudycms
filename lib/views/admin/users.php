@@ -47,6 +47,7 @@ if (!defined('CMS_ENTRY')) {
                 ?>
                 <div class="file-item">
                     <div class="file-item-name">
+                        <?= admin_avatar($u, 'sm') ?>
                         <?= e($u['email']) ?>
                         <?php if ($u['role'] === Role::Admin->value): ?><span class="badge badge-ai"><?= e(Role::Admin->label()) ?></span><?php else: ?><span class="text-muted-small"><?= e(Role::ContentCreator->label()) ?></span><?php endif; ?>
                         <?php if ($u['status'] === UserStatus::Gesperrt->value): ?><span class="badge badge-draft">Gesperrt</span><?php endif; ?>

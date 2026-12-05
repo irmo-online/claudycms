@@ -90,6 +90,57 @@ function handle_regenerate_own_token(): HandlerResult {
     );
 }
 
+// ─── "Mein Profil": Profilbild ──────────────────────────────────────────────
+// Jeder ändert nur sein eigenes Bild (current_user()), deshalb guard(null)
+// wie beim Profil oben. Das alte Bild wird erst gelöscht, wenn der neue
+// Dateiname in users.json steht.
+
+function handle_upload_avatar(): HandlerResult {
+    $error = guard(null);
+    if ($error !== null) {
+        return HandlerResult::failure($error, 'profile');
+    }
+    $file = $_FILES['avatar'] ?? null;
+    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null)) {
+        return HandlerResult::failure('Fehler beim Upload. Bitte versuche es erneut.', 'profile');
+    }
+    $binary_data = file_get_contents($file['tmp_name']);
+    if ($binary_data === false) {
+        return HandlerResult::failure('Fehler beim Upload. Bitte versuche es erneut.', 'profile');
+    }
+
+    $stored = cms_avatar_store((string)($file['name'] ?? ''), $binary_data);
+    if (!$stored['ok']) {
+        return HandlerResult::failure($stored['error'], 'profile');
+    }
+
+    $me  = current_user();
+    $old = (string)($me['avatar'] ?? '');
+    if (!cms_update_user_fields($me['id'], ['avatar' => $stored['file']])) {
+        cms_avatar_delete($stored['file']);
+        return HandlerResult::failure('Das Profilbild konnte nicht gespeichert werden.', 'profile');
+    }
+    cms_avatar_delete($old);
+    return HandlerResult::success('Profilbild gespeichert.', 'profile');
+}
+
+function handle_delete_avatar(): HandlerResult {
+    $error = guard(null);
+    if ($error !== null) {
+        return HandlerResult::failure($error, 'profile');
+    }
+    $me  = current_user();
+    $old = (string)($me['avatar'] ?? '');
+    if ($old === '') {
+        return HandlerResult::failure('Es ist kein Profilbild gesetzt.', 'profile');
+    }
+    if (!cms_update_user_fields($me['id'], ['avatar' => ''])) {
+        return HandlerResult::failure('Das Profilbild konnte nicht entfernt werden.', 'profile');
+    }
+    cms_avatar_delete($old);
+    return HandlerResult::success('Profilbild entfernt.', 'profile');
+}
+
 // ─── Tab "Benutzer": Einladen, Sperren/Entsperren, Löschen, Token ─
 //
 // Jeder Handler prüft die Rolle 'users' über guard() selbst —
@@ -169,14 +220,20 @@ function handle_toggle_user_status(): HandlerResult {
 }
 
 // Löschen — cms_delete_user() verweigert das Löschen des letzten
-// Admin-Accounts selbst.
+// Admin-Accounts selbst. Das Profilbild wird hier aufgeräumt und nicht in
+// lib/users.php, weil api.php und mcp.php die Nutzerverwaltung ohne
+// lib/avatars.php einbinden.
 function handle_delete_user(): HandlerResult {
     $error = guard('users');
     if ($error !== null) {
         return HandlerResult::failure($error, 'users');
     }
-    $result = cms_delete_user(post_str('user_id'));
-    return $result['ok']
-        ? HandlerResult::success('Nutzer gelöscht.', 'users')
-        : HandlerResult::failure($result['error'], 'users');
+    $user_id = post_str('user_id');
+    $target  = cms_find_user_by_id($user_id);
+    $result  = cms_delete_user($user_id);
+    if (!$result['ok']) {
+        return HandlerResult::failure($result['error'], 'users');
+    }
+    cms_avatar_delete((string)($target['avatar'] ?? ''));
+    return HandlerResult::success('Nutzer gelöscht.', 'users');
 }

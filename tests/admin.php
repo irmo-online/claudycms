@@ -144,6 +144,8 @@ function build_webroot(string $repo_root, string $tmp_root, string $password, in
     // zwingend ein. Sechster Fall desselben Musters: ohne die Datei im
     // Wegwerf-Webroot bricht das kopierte admin.php mit Fatal Error ab.
     copy($repo_root . '/lib/branding.php', $tmp_root . '/lib/branding.php');
+    // Profilbilder — admin.php bindet lib/avatars.php zwingend ein.
+    copy($repo_root . '/lib/avatars.php', $tmp_root . '/lib/avatars.php');
     // Update per ZIP — admin.php bindet lib/update.php zwingend ein.
     copy($repo_root . '/lib/update.php', $tmp_root . '/lib/update.php');
     // Kategorienliste — admin.php bindet lib/categories.php zwingend ein.
@@ -308,10 +310,10 @@ $cookie   = '';   // PHPSESSID=…; wird aus Set-Cookie mitgeführt
  * @param bool $with_cookie false = ohne Session, für die Zugriffsschutz-Prüfung
  * @return array{status:int, body:string}
  */
-function request(string $method, string $path, ?array $form = null, bool $with_cookie = true): array {
+function request(string $method, string $path, ?array $form = null, bool $with_cookie = true, array $extra_headers = []): array {
     global $base_url, $cookie;
 
-    $headers = [];
+    $headers = $extra_headers;
     if ($with_cookie && $cookie !== '') {
         $headers[] = 'Cookie: ' . $cookie;
     }
@@ -563,6 +565,14 @@ define('CMS_ENTRY', true);
 define('CMS_USERS_FILE', $tmp_root . '/config/users.json');
 require_once $tmp_root . '/lib/enums.php';
 require_once $tmp_root . '/lib/users.php';
+require_once $tmp_root . '/lib/config.php';
+require_once $tmp_root . '/lib/avatars.php';
+
+is_same(cms_user_initials('anna.berg@example.test'), 'AB', 'Initialen aus zwei Namensteilen');
+is_same(cms_user_initials('info@example.test'), 'I', 'Initiale aus einem Namensteil');
+is_same(cms_user_initials('élise-o@example.test'), 'ÉO', 'Initialen mit Umlaut bleiben ganz');
+ok(!cms_avatar_name_valid('../config/users.json') && !cms_avatar_name_valid('abc.png') && cms_avatar_name_valid(str_repeat('0', 32) . '.webp'), 'nur selbst erzeugte Dateinamen gelten als Profilbild');
+ok(cms_avatar_delete('../../config/users.json') && is_file($tmp_root . '/config/users.json'), 'Löschen mit fremdem Pfad rührt nichts an');
 
 // Rollen-Rechte-Tabelle (Role in lib/enums.php) direkt, ohne HTTP-Umweg.
 ok(cms_role_can('admin', 'users') && cms_role_can('admin', 'redirects'), 'admin hat users und redirects');
@@ -572,6 +582,16 @@ is_same(cms_known_roles(), ['admin', 'content_creator'], 'cms_known_roles() lief
 is_same(ContentType::fromMeta([])->value, 'markdown', 'Seite ohne contentType gilt als Markdown');
 is_same(ContentType::fromMeta(['contentType' => ''])->value, 'markdown', 'leerer contentType gilt als Markdown');
 is_same(ContentType::fromMeta(['contentType' => 'html']), ContentType::Html, 'contentType html wird erkannt');
+
+// Weiterleitung zwischen www und ohne www: reine Regel, ohne HTTP.
+is_same(cms_www_redirect_target('example.test', 'https://www.example.test', '/a?b=1'), 'https://www.example.test/a?b=1', 'ohne www leitet auf www, Pfad und Query bleiben');
+is_same(cms_www_redirect_target('WWW.Example.test:8080', 'https://example.test', '/'), 'https://example.test/', 'mit www leitet auf ohne www, Groß/Klein und Port egal');
+is_same(cms_www_redirect_target('www.example.test', 'https://www.example.test', '/'), null, 'eingetragene Schreibweise wird nicht umgeleitet');
+is_same(cms_www_redirect_target('evil.test', 'https://www.example.test', '/'), null, 'fremder Host wird nicht umgeleitet');
+is_same(cms_www_redirect_target('test.example.test', 'https://example.test', '/'), null, 'Subdomain wird nicht umgeleitet');
+is_same(cms_www_redirect_target('www.www.example.test', 'https://example.test', '/'), null, 'doppeltes www wird nicht umgeleitet');
+is_same(cms_www_redirect_target('example.test', '', '/'), null, 'ohne eingetragene Domain keine Umleitung');
+is_same(cms_www_redirect_target('example.test', 'https://www.example.test', 'kaputt'), 'https://www.example.test/', 'Pfad ohne führenden Slash wird zur Startseite');
 
 $dummy_info = password_get_info(cms_dummy_password_hash());
 is_same($dummy_info['algoName'], 'bcrypt', 'Dummy-Hash ist ein gültiger bcrypt-Hash (richtige Länge)');
@@ -709,6 +729,30 @@ $r = request('POST', '/admin.php', [
     'publish_file' => '1',
 ]);
 ok(str_contains($r['body'], 'bereits veröffentlicht'), 'ein zweites Veröffentlichen wird abgewiesen');
+
+// ── Verweis auf die rohe Markdown-Fassung ──
+
+group('Markdown-Fassung: Verweis im Kopf und Canonical-Header');
+
+@mkdir($tmp_root . '/content/work', 0755, true);
+put($tmp_root . '/content/work/alpha.md', "---\ntitle: Alpha\n---\n\nUnterordner.\n");
+put($tmp_root . '/content/eigener-slug.md', "---\ntitle: Eigen\nslug: anderer-slug\n---\n\nText.\n");
+put($tmp_root . '/content/mit-canonical.md', "---\ntitle: Kanon\ncanonical: https://example.test/original\n---\n\nText.\n");
+put($tmp_root . '/content/md-landing.md', "---\ntitle: Landing\ncontentType: html\n---\n\n<section>HTML</section>\n");
+
+$r = request('GET', '/index.php?slug=ki-entwurf');
+ok(str_contains($r['body'], '<link rel="alternate" type="text/markdown" href="' . $base_url . '/content/ki-entwurf.md">'), 'normale Seite verweist auf ihre Markdown-Fassung');
+$r = request('GET', '/index.php?slug=work/alpha');
+ok(str_contains($r['body'], 'href="' . $base_url . '/content/work/alpha.md"'), 'Seite im Unterordner verweist auf den Pfad mit Ordner');
+$r = request('GET', '/index.php?slug=anderer-slug');
+ok(str_contains($r['body'], 'href="' . $base_url . '/content/eigener-slug.md"'), 'eigener Slug: der Verweis nutzt den Dateinamen');
+ok(!str_contains(request('GET', '/index.php?slug=md-landing')['body'], 'text/markdown'), 'Landingpage hat keinen Verweis');
+ok(!str_contains(request('GET', '/index.php?slug=gibt-es-nicht')['body'], 'text/markdown'), '404-Seite hat keinen Verweis');
+
+is_same(header_value(request('GET', '/index.php?raw=ki-entwurf.md'), 'Link'), '<' . $base_url . '/ki-entwurf>; rel="canonical"', 'rohes Markdown zeigt per Canonical auf die HTML-Seite');
+is_same(header_value(request('GET', '/index.php?raw=work/alpha.md'), 'Link'), '<' . $base_url . '/work/alpha>; rel="canonical"', 'Unterordner: Canonical mit Ordnerpfad');
+is_same(header_value(request('GET', '/index.php?raw=eigener-slug.md'), 'Link'), '<' . $base_url . '/anderer-slug>; rel="canonical"', 'eigener Slug: Canonical auf den Slug, nicht den Dateinamen');
+is_same(header_value(request('GET', '/index.php?raw=mit-canonical.md'), 'Link'), '<https://example.test/original>; rel="canonical"', 'Canonical aus dem Frontmatter gilt auch für das Markdown');
 
 // ── Zurück auf Entwurf ──
 
@@ -1871,6 +1915,49 @@ ok(preg_match('#/mcp\.php/([0-9a-f]{64})#', $r['body']) === 1, 'Antwort enthält
 $new_profile_user = find_test_user($tmp_root, 'neue-adresse@example.test');
 ok($new_profile_user['mcp_token_hash'] !== $old_profile_hash, 'mcp_token_hash des Content Creators hat sich wirklich geändert');
 
+group('Mein Profil: Profilbild');
+
+ok(str_contains($profile_page3, 'class="avatar avatar-lg avatar-initials"') && str_contains($profile_page3, '>NA</span>'), 'ohne Bild erscheinen die Initialen aus der E-Mail');
+$avatar_csrf = csrf_from($profile_page3);
+
+$r = upload_file('/admin.php', ['csrf_token' => $avatar_csrf, 'upload_avatar' => '1'],
+    ['avatar' => ['name' => 'ich.png', 'type' => 'image/png', 'data' => $png_bytes]]);
+ok(str_contains($r['body'], 'Profilbild gespeichert'), 'Upload eines PNG meldet Erfolg');
+$avatar_first = (string) (find_test_user($tmp_root, 'neue-adresse@example.test')['avatar'] ?? '');
+ok(preg_match('/^[a-f0-9]{32}\.png$/', $avatar_first) === 1, 'users.json hält einen Zufallsnamen, nicht den Originalnamen');
+ok(is_file($tmp_root . '/assets/avatars/' . $avatar_first), 'die Datei liegt in assets/avatars/');
+$profile_with_avatar = request('GET', '/admin.php?action=profile')['body'];
+ok(str_contains($profile_with_avatar, 'src="assets/avatars/' . $avatar_first . '?v='), 'Profilseite zeigt das Bild');
+ok(substr_count($profile_with_avatar, 'assets/avatars/' . $avatar_first) >= 2, 'die Kopfzeile zeigt das Bild ebenfalls');
+ok(str_contains($profile_with_avatar, 'name="delete_avatar"'), 'mit Bild gibt es den Knopf zum Entfernen');
+
+$r = upload_file('/admin.php', ['csrf_token' => $avatar_csrf, 'upload_avatar' => '1'],
+    ['avatar' => ['name' => 'neu.png', 'type' => 'image/png', 'data' => $png_bytes]]);
+$avatar_second = (string) (find_test_user($tmp_root, 'neue-adresse@example.test')['avatar'] ?? '');
+ok($avatar_second !== '' && $avatar_second !== $avatar_first, 'ein neues Bild bekommt einen neuen Namen');
+clearstatcache(); // der Testprozess hat die Datei vorher selbst geprüft
+ok(!is_file($tmp_root . '/assets/avatars/' . $avatar_first), 'das alte Bild ist gelöscht');
+
+foreach ([
+    ['bild.gif', $png_bytes, 'GIF-Endung', 'Erlaubt: JPG, PNG, WebP'],
+    ['bild.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>', 'SVG', 'Erlaubt: JPG, PNG, WebP'],
+    ['shell.png', '<?php echo 1; ?>', 'PHP mit PNG-Endung', 'kein gültiges Bild'],
+    ['gross.png', $png_bytes . str_repeat('A', 1048577), 'Datei über 1 MB', 'Maximum: 1 MB'],
+] as [$bad_name, $bad_data, $bad_what, $bad_message]) {
+    $r = upload_file('/admin.php', ['csrf_token' => $avatar_csrf, 'upload_avatar' => '1'],
+        ['avatar' => ['name' => $bad_name, 'type' => 'image/png', 'data' => $bad_data]]);
+    ok(!str_contains($r['body'], 'Profilbild gespeichert') && str_contains($r['body'], $bad_message), $bad_what . ' wird mit passender Meldung abgelehnt');
+}
+is_same((string) (find_test_user($tmp_root, 'neue-adresse@example.test')['avatar'] ?? ''), $avatar_second, 'nach den Ablehnungen gilt weiter das vorige Bild');
+clearstatcache();
+is_same(count(glob($tmp_root . '/assets/avatars/*.*')), 1, 'abgelehnte Uploads hinterlassen keine Datei');
+
+$r = request('POST', '/admin.php', ['csrf_token' => $avatar_csrf, 'delete_avatar' => '1']);
+ok(str_contains($r['body'], 'Profilbild entfernt'), 'Entfernen meldet Erfolg');
+clearstatcache();
+ok(!is_file($tmp_root . '/assets/avatars/' . $avatar_second), 'die Datei ist weg');
+is_same((string) (find_test_user($tmp_root, 'neue-adresse@example.test')['avatar'] ?? 'fehlt'), '', 'users.json hat kein Bild mehr');
+
 // Seite speichern als Content Creator: eigene E-Mail statt die
 // des Admins, und überhaupt möglich — es gibt kein
 // Ownership-Modell, alle Nutzer bearbeiten alle Seiten.
@@ -1939,6 +2026,26 @@ ok(str_contains($r['body'], 'Bild gelöscht'), 'Content Creator kann ein Bild l�
 ok(!is_file($tmp_root . '/assets/images/cc-bild.png'), 'Bilddatei ist wirklich weg');
 
 $cookie = $profile_admin_cookie; // zurück zur Admin-Session für die restlichen Tests
+
+group('Benutzer löschen räumt das Profilbild auf');
+
+$avatar_user = cms_create_user('bild-weg@example.test', 'content_creator');
+ok($avatar_user['ok'] ?? false, 'Wegwerf-Benutzer angelegt');
+$avatar_user_id = (string) find_test_user($tmp_root, 'bild-weg@example.test')['id'];
+$avatar_orphan  = str_repeat('ab', 16) . '.png';
+@mkdir($tmp_root . '/assets/avatars', 0755, true);
+put($tmp_root . '/assets/avatars/' . $avatar_orphan, $png_bytes);
+cms_update_user_fields($avatar_user_id, ['avatar' => $avatar_orphan]);
+$users_page = request('GET', '/admin.php?action=users')['body'];
+ok(str_contains($users_page, 'assets/avatars/' . $avatar_orphan), 'Benutzerliste zeigt das Profilbild');
+$r = request('POST', '/admin.php', [
+    'csrf_token'  => csrf_from($users_page),
+    'user_id'     => $avatar_user_id,
+    'delete_user' => '1',
+]);
+ok(str_contains($r['body'], 'Nutzer gelöscht'), 'Benutzer gelöscht');
+clearstatcache();
+ok(!is_file($tmp_root . '/assets/avatars/' . $avatar_orphan), 'sein Profilbild ist mit gelöscht');
 
 group('Landingpage speichern: Whitelist-Fix in $frontmatter_keys');
 // Ohne den Fix würden contentType/pageStyle bei jedem Backend-Speichern
@@ -2515,6 +2622,8 @@ foreach ([
     'save_contact_settings'  => 'settings',
     'save_profile'           => 'profile',
     'regenerate_own_token'   => 'profile',
+    'upload_avatar'          => 'profile',
+    'delete_avatar'          => 'profile',
     'invite_user'            => 'users',
     'send_user_token'        => 'users',
     'regenerate_user_token'  => 'users',
@@ -2555,6 +2664,29 @@ $r = request('POST', '/admin.php', [
 ]);
 ok(str_contains($r['body'], 'Website-Einstellungen gespeichert'), 'save_website_settings meldet Erfolg');
 ok(str_contains((string) file_get_contents($tmp_root . '/config/config.php'), "'Handler-Testseite'"), 'neuer Seitentitel steht in config.php');
+ok(str_contains((string) file_get_contents($tmp_root . '/config/config.php'), "'redirect_www_variant' => false"), 'ohne Haken bleibt die www-Weiterleitung aus');
+
+$r = request('GET', '/index.php?slug=home', null, false, ['Host: example.test']);
+is_same($r['status'], 200, 'Weiterleitung aus: Aufruf ohne www bleibt stehen');
+
+$r = request('POST', '/admin.php', [
+    'csrf_token'            => $handler_csrf,
+    'site_title'            => 'Handler-Testseite',
+    'site_domain'           => 'https://www.example.test',
+    'default_slug'          => 'home',
+    'redirect_www_variant'  => '1',
+    'save_website_settings' => '1',
+]);
+ok(str_contains((string) file_get_contents($tmp_root . '/config/config.php'), "'redirect_www_variant' => true"), 'Haken schaltet die www-Weiterleitung ein');
+ok(str_contains(request('GET', '/admin.php?action=site')['body'], 'name="redirect_www_variant" value="1"' . "\n" . '                               checked'), 'Haken ist nach dem Speichern gesetzt');
+
+$r = request('GET', '/index.php?slug=home&x=1', null, false, ['Host: example.test']);
+is_same($r['status'], 301, 'Weiterleitung an: Aufruf ohne www liefert 301');
+is_same($r['location'], 'https://www.example.test/index.php?slug=home&x=1', 'Ziel ist die eingetragene Domain mit Pfad und Query');
+is_same(request('GET', '/index.php?slug=home', null, false, ['Host: www.example.test'])['status'], 200, 'eingetragene Schreibweise wird nicht umgeleitet');
+is_same(request('GET', '/index.php?slug=home', null, false, ['Host: andere.test'])['status'], 200, 'fremder Host wird nicht umgeleitet');
+is_same(request('POST', '/index.php?slug=home', ['x' => '1'], false, ['Host: example.test'])['status'], 200, 'POST wird nicht umgeleitet');
+is_same(request('GET', '/admin.php', null, true, ['Host: example.test'])['status'], 200, 'der Admin wird nicht umgeleitet');
 
 $r = request('POST', '/admin.php', [
     'csrf_token'            => $handler_csrf,

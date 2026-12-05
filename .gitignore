@@ -19,6 +19,10 @@ config/fonts.json
 assets/user-fonts/*
 !assets/user-fonts/.htaccess
 
+# Profilbilder der Benutzer (Laufzeitdaten)
+assets/avatars/*
+!assets/avatars/.htaccess
+
 # Lokale Claude-Code-Dateien
 CLAUDE.md
 .claude/
