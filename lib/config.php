@@ -71,6 +71,8 @@ const CMS_CONFIG_DEFAULTS = [
     'login_lockout_time' => 900,
     'categories'         => [],
     'categories_show_on_page' => false,
+    // Nur per FTP in config/config.php zu setzen, siehe lib/update.php.
+    'update_upload_enabled'   => false,
 ];
 
 /**

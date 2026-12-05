@@ -39,7 +39,7 @@ if (!defined('CMS_ENTRY')) {
         <?php if (cms_role_can($admin_role, 'settings')): ?>
             <a href="admin.php?action=ai" class="<?= $action === 'ai' ? 'active' : '' ?>"><?= admin_nav_icon('ai') ?> KI-Anbindung</a>
             <a href="admin.php?action=site" class="<?= in_array($action, ['site', 'redirects', 'fonts'], true) ? 'active' : '' ?>"><?= admin_nav_icon('site') ?> Website &amp; SEO</a>
-            <a href="admin.php?action=settings" class="<?= $action === 'settings' ? 'active' : '' ?>"><?= admin_nav_icon('settings') ?> Einstellungen</a>
+            <a href="admin.php?action=settings" class="<?= in_array($action, ['settings', 'update'], true) ? 'active' : '' ?>"><?= admin_nav_icon('settings') ?> Einstellungen</a>
         <?php endif; ?>
         <?php if (cms_role_can($admin_role, 'users')): ?>
             <a href="admin.php?action=users" class="<?= $action === 'users' ? 'active' : '' ?>"><?= admin_nav_icon('users') ?> Benutzer</a>
@@ -76,7 +76,6 @@ if (!defined('CMS_ENTRY')) {
         'list'     => 'Alle Seiten',
         'images'   => 'Medien',
         'ai'       => 'KI-Anbindung',
-        'settings' => 'Einstellungen',
         'users'    => 'Benutzer',
         'profile'  => 'Mein Profil',
     ];
@@ -87,6 +86,11 @@ if (!defined('CMS_ENTRY')) {
         <a href="admin.php?action=site&tab=seo" class="<?= ($action === 'site' && ($_GET['tab'] ?? '') === 'seo') ? 'active' : '' ?>">SEO</a>
         <a href="admin.php?action=redirects" class="<?= $action === 'redirects' ? 'active' : '' ?>">Redirects</a>
         <a href="admin.php?action=fonts" class="<?= $action === 'fonts' ? 'active' : '' ?>">Schriften</a>
+    </div>
+<?php elseif (in_array($action, ['settings', 'update'], true)): ?>
+    <div class="page-tabs">
+        <a href="admin.php?action=settings" class="<?= $action === 'settings' ? 'active' : '' ?>">Einstellungen</a>
+        <a href="admin.php?action=update" class="<?= $action === 'update' ? 'active' : '' ?>">Update</a>
     </div>
 <?php elseif (isset($single_tab_titles[$action])): ?>
     <div class="page-tabs">

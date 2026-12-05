@@ -144,6 +144,8 @@ function build_webroot(string $repo_root, string $tmp_root, string $password, in
     // zwingend ein. Sechster Fall desselben Musters: ohne die Datei im
     // Wegwerf-Webroot bricht das kopierte admin.php mit Fatal Error ab.
     copy($repo_root . '/lib/branding.php', $tmp_root . '/lib/branding.php');
+    // Update per ZIP — admin.php bindet lib/update.php zwingend ein.
+    copy($repo_root . '/lib/update.php', $tmp_root . '/lib/update.php');
     // Kategorienliste — admin.php bindet lib/categories.php zwingend ein.
     copy($repo_root . '/lib/categories.php', $tmp_root . '/lib/categories.php');
     // Eigene Schriften — admin.php bindet lib/fonts.php zwingend ein.
@@ -1797,6 +1799,8 @@ $r = request('POST', '/admin.php', [
     'save_branding_settings' => '1',
 ]);
 is_same($r['status'], 403, 'save_branding_settings per rohem POST wird abgewiesen');
+is_same(request('GET', '/admin.php?action=update')['status'], 403, 'Content Creator sieht die Update-Seite nicht');
+is_same(request('POST', '/admin.php', ['csrf_token' => $profile_csrf, 'current_password' => 'egal', 'update_restore' => '1'])['status'], 403, 'Content Creator kann keine Sicherung zurückspielen');
 
 // E-Mail ändern: verlangt das aktuelle Passwort zur Bestätigung
 $r = request('POST', '/admin.php', [
@@ -2437,6 +2441,61 @@ $r = request('POST', '/admin.php', array_merge($seo_base, [
 ]));
 ok(str_contains($r['body'], 'SEO-Einstellungen gespeichert'), 'Search-Console-Code wieder auf den Testwert zurückgesetzt');
 
+group('Update per ZIP im Admin');
+
+require_once $tmp_root . '/lib/config.php';
+$update_cfg_before = (string) file_get_contents($tmp_root . '/config/config.php');
+$update_page = request('GET', '/admin.php?action=update')['body'];
+ok(str_contains($update_page, 'Diese Funktion ist aus') && !str_contains($update_page, 'name="update_zip"'), 'ohne Schalter: Hinweis statt Upload-Feld');
+ok(str_contains($update_page, '>Update</a>') && str_contains($update_page, '>Einstellungen</a>'), 'Reiter Einstellungen und Update');
+$update_csrf = csrf_from(request('GET', '/admin.php?action=settings')['body']); // ohne Schalter hat die Seite kein Formular
+
+// ZIP aus dem Code des Test-Webroots, nur mit höherer Versionsnummer — so
+// ersetzt das Update jede Datei durch sich selbst, und der Test läuft weiter.
+$update_zip_path = sys_get_temp_dir() . '/cms-admin-update-' . getmypid() . '.zip';
+$update_zip = new ZipArchive();
+$update_zip->open($update_zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$update_zip->addFromString('claudycms/VERSION', "9.9.9\n");
+foreach (['admin.php', 'index.php'] as $update_rel) {
+    $update_zip->addFile($tmp_root . '/' . $update_rel, 'claudycms/' . $update_rel);
+}
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tmp_root . '/lib', FilesystemIterator::SKIP_DOTS)) as $update_item) {
+    $update_zip->addFile($update_item->getPathname(), 'claudycms/lib/' . substr($update_item->getPathname(), strlen($tmp_root . '/lib/')));
+}
+$update_zip->close();
+$update_zip_file = ['update_zip' => ['name' => 'claudycms.zip', 'type' => 'application/zip', 'data' => (string) file_get_contents($update_zip_path)]];
+@unlink($update_zip_path);
+
+$r = upload_file('/admin.php', ['csrf_token' => $update_csrf, 'current_password' => $password, 'update_upload' => '1'], $update_zip_file);
+ok(str_contains($r['body'], 'nicht freigeschaltet'), 'ohne Schalter wird ein Upload abgewiesen');
+ok(!is_file($tmp_root . '/VERSION'), 'und nichts eingespielt');
+
+$update_cfg = require $tmp_root . '/config/config.php';
+$update_cfg['update_upload_enabled'] = true;
+file_put_contents($tmp_root . '/config/config.php', cms_render_config_php($update_cfg));
+$update_page = request('GET', '/admin.php?action=update')['body'];
+ok(str_contains($update_page, 'name="update_zip"'), 'mit Schalter: Upload-Feld da');
+
+$r = upload_file('/admin.php', ['csrf_token' => $update_csrf, 'current_password' => 'falsch', 'update_upload' => '1'], $update_zip_file);
+ok(str_contains($r['body'], 'Aktuelles Passwort ist falsch'), 'falsches Passwort wird abgewiesen');
+ok(!is_file($tmp_root . '/VERSION'), 'und nichts eingespielt');
+
+$r = upload_file('/admin.php', ['csrf_token' => $update_csrf, 'current_password' => $password, 'update_upload' => '1'], $update_zip_file);
+ok(str_contains($r['body'], 'Update eingespielt: Version 9.9.9'), 'Update mit richtigem Passwort meldet Erfolg');
+clearstatcache();
+is_same(trim((string) @file_get_contents($tmp_root . '/VERSION')), '9.9.9', 'VERSION ist eingespielt');
+ok(str_contains(request('GET', '/admin.php?action=update')['body'], 'Sicherung vor dem letzten Update'), 'die Sicherung wird angezeigt');
+is_same(request('GET', '/index.php?slug=home')['status'], 200, 'die Website läuft nach dem Update');
+
+$r = upload_file('/admin.php', ['csrf_token' => $update_csrf, 'current_password' => $password, 'update_upload' => '1'], $update_zip_file);
+ok(str_contains($r['body'], 'bereits installiert'), 'dieselbe Version ohne Bestätigung wird abgewiesen');
+
+$r = request('POST', '/admin.php', ['csrf_token' => $update_csrf, 'current_password' => $password, 'update_restore' => '1']);
+ok(str_contains($r['body'], 'Sicherung wiederhergestellt'), 'Wiederherstellen meldet Erfolg');
+
+file_put_contents($tmp_root . '/config/config.php', $update_cfg_before);
+@unlink($tmp_root . '/VERSION');
+
 group('POST-Handler: Ziel-Tab nach dem Absenden');
 // Jeder Handler legt fest, welcher Tab nach dem Absenden gerendert wird. Ein
 // falsches CSRF-Token reicht, um das für alle durchzuspielen: der Handler
@@ -2463,6 +2522,8 @@ foreach ([
     'delete_user'            => 'users',
     'create_redirect'        => 'redirects',
     'delete_redirect'        => 'redirects',
+    'update_upload'          => 'update',
+    'update_restore'         => 'update',
     'save_ai_settings'       => 'ai',
     'restore_history'        => 'ai',
 ] as $handler_key => $expected_tab) {

@@ -32,7 +32,7 @@ Passwort-Hashing mit bcrypt, CSRF-Schutz auf allen Formularen, Schutz vor Sessio
 
 ## Installation
 
-Voraussetzungen: PHP 8.1 oder neuer, Apache mit `mod_rewrite` (nginx mit entsprechender Konfiguration geht auch), keine Datenbank. Für den ZIP-Import von Schriften zusätzlich die PHP-Erweiterung `zip`, alles andere läuft ohne sie.
+Voraussetzungen: PHP 8.1 oder neuer, Apache mit `mod_rewrite` (nginx mit entsprechender Konfiguration geht auch), keine Datenbank. Für den ZIP-Import von Schriften und das Update per ZIP zusätzlich die PHP-Erweiterung `zip`, alles andere läuft ohne sie.
 
 1. Alle Dateien auf den Webserver hochladen. Die Ordner `config/`, `content/`, `assets/images/` und `assets/user-fonts/` müssen für PHP beschreibbar sein.
 2. `https://deine-domain.tld/install.php` aufrufen. Das Formular legt `config/config.php` und den ersten Admin-Account an.
@@ -43,7 +43,19 @@ Wer lieber von Hand konfiguriert: `config/config.example.php` nach `config/confi
 
 ## Updates
 
-ClaudyCMS aktualisiert sich nicht selbst. Neue Versionen erscheinen als [GitHub-Releases](../../releases). Zum Aktualisieren die Dateien per FTP über die bestehende Installation kopieren und dabei `config/`, `content/`, `assets/images/` und `assets/user-fonts/` weder überschreiben noch löschen. Manche Programme ersetzen beim Kopieren ganze Ordner: Dann gingen eigene Schriften verloren. Ältere Dateien, die in einer neuen Version weggefallen sind, bleiben liegen und können von Hand gelöscht werden. Vor jedem Update ein Backup anlegen.
+ClaudyCMS aktualisiert sich nicht selbst und lädt nichts herunter. Neue Versionen erscheinen als [GitHub-Releases](../../releases). Vor jedem Update ein Backup anlegen. Es gibt zwei Wege.
+
+**Per FTP:** Die Dateien des Releases über die bestehende Installation kopieren und dabei `config/`, `content/`, `assets/images/`, `assets/user-fonts/`, `assets/branding/`, `assets/avatars/` und `extensions/` weder überschreiben noch löschen. `install.php` nicht wieder hochladen. Manche Programme ersetzen beim Kopieren ganze Ordner: Dann gingen eigene Schriften verloren. Ältere Dateien, die in einer neuen Version weggefallen sind, bleiben liegen und können von Hand gelöscht werden.
+
+**Per ZIP im Admin:** Unter „Einstellungen“ → „Update“ die Release-ZIP hochladen. Das CMS prüft sie, sichert die Dateien, die es ersetzt, und tauscht nur Programmdateien aus. Inhalte, Einstellungen, Bilder, eigene Schriften, Design und Erweiterungen bleiben unverändert. Schlägt das Kopieren fehl, spielt es die Sicherung automatisch zurück. Die Sicherung des letzten Updates lässt sich dort auch von Hand wiederherstellen.
+
+Mit diesem Weg ließe sich PHP-Code auf den Server bringen. Deshalb ist er aus, bis in `config/config.php` diese Zeile steht:
+
+```php
+'update_upload_enabled' => true,
+```
+
+Die Zeile lässt sich nur per FTP setzen, nicht im Admin und nicht über die KI-Anbindung. Ein übernommener Admin-Zugang allein reicht also nicht. Zum Einspielen ist außerdem das aktuelle Passwort nötig. Gebraucht wird die PHP-Erweiterung `zip`.
 
 ## Eigene Schriften
 
@@ -80,6 +92,7 @@ ClaudyCMS/
 │   ├── users.php      Benutzer, Rollen, Token
 │   ├── media.php, styles.php, redirects.php, categories.php, branding.php
 │   ├── fonts.php, font-zip.php   Eigene Schriften und ZIP-Import
+│   ├── update.php     Update per ZIP-Upload im Admin
 │   ├── enums.php      Rollen, Status und weitere feste Wertebereiche
 │   ├── admin/         POST-Handler des Admin-Backends
 │   ├── views/         Templates (Admin und Anmeldung)
