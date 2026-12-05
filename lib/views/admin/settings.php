@@ -30,7 +30,7 @@ if (!defined('CMS_ENTRY')) {
 
                     <div class="form-group">
                         <label>Erlaubte Bildformate</label>
-                        <input type="text" value="JPG, PNG, GIF, WebP" disabled>
+                        <input type="text" value="JPG, PNG, GIF, WebP, SVG (nur Medien)" disabled>
                         <div class="settings-hint">Aus Sicherheitsgründen fest im Code definiert.</div>
                     </div>
 

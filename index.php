@@ -699,6 +699,10 @@ $header_image = $has_header_image ? htmlspecialchars($page_meta['headerImage']) 
 $og_title = !empty($page_meta['ogTitle']) ? $page_meta['ogTitle'] : $page_title;
 $og_description = !empty($page_meta['ogDescription']) ? $page_meta['ogDescription'] : $page_description;
 $og_image_source = !empty($page_meta['ogImage']) ? $page_meta['ogImage'] : ($page_meta['headerImage'] ?? '');
+// Soziale Netzwerke zeigen SVG nicht an, dann lieber gar kein Vorschaubild.
+if (preg_match('/\.svg$/i', (string) $og_image_source)) {
+    $og_image_source = '';
+}
 $og_image_url = $og_image_source !== '' ? SITE_URL . '/' . ltrim($og_image_source, '/') : '';
 
 $current_slug = $requested_slug;

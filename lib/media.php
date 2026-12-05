@@ -7,7 +7,8 @@
  * damit mcp.php sie ohne Doppelarbeit für die KI-Bildwerkzeuge nutzen kann.
  *
  *   - cms_list_images()              Auflisten
- *   - cms_validate_image_upload()    MIME-/Größen-/Inhaltsprüfung
+ *   - cms_validate_image_upload()    MIME-/Größen-/Inhaltsprüfung (Rasterbilder)
+ *   - cms_prepare_content_image()    dieselbe Prüfung, zusätzlich SVG
  *   - cms_sanitize_image_filename()  Dateinamen-Sanitizing
  *   - cms_store_image()              Speichern (Kollisionsschutz per Suffix)
  *   - cms_delete_image()             Löschen
@@ -28,6 +29,8 @@ if (!defined('CMS_ENTRY')) {
     http_response_code(403);
     exit('Forbidden');
 }
+
+require_once __DIR__ . '/svg.php';
 
 // ─── Konfiguration ────────────────────────────────────────────────────────────
 
@@ -59,8 +62,13 @@ if (!defined('CMS_IMAGE_MIME_BY_EXT')) {
         'png'  => 'image/png',
         'gif'  => 'image/gif',
         'webp' => 'image/webp',
+        'svg'  => 'image/svg+xml',
     ]);
 }
+
+// Was in assets/images/ liegen darf. ALLOWED_IMAGE_EXT bleibt bewusst bei
+// Rasterbildern, weil Logo und Favicon dieselbe Liste nutzen.
+const CMS_CONTENT_IMAGE_EXT = [...ALLOWED_IMAGE_EXT, 'svg'];
 
 /**
  * Einheitliches Fehlerformat, analog cms_crud_error() in lib/content.php.
@@ -84,7 +92,7 @@ function cms_media_error(string $code, string $message): array {
  * einem Tool-Argument in einen Dateipfad.
  */
 function cms_resolve_image_path(string $filename): string|false {
-    if (!preg_match('/^[a-zA-Z0-9_\-]+\.(jpg|jpeg|png|gif|webp)$/', $filename)) {
+    if (!preg_match('/^[a-zA-Z0-9_\-]+\.(jpg|jpeg|png|gif|webp|svg)$/', $filename)) {
         return false;
     }
 
@@ -140,7 +148,7 @@ function cms_list_images(): array {
     foreach ($items as $item) {
         if ($item === '' || $item[0] === '.') continue;
         $ext = strtolower(pathinfo($item, PATHINFO_EXTENSION));
-        if (!in_array($ext, ALLOWED_IMAGE_EXT)) continue;
+        if (!in_array($ext, CMS_CONTENT_IMAGE_EXT, true)) continue;
 
         $full     = UPLOAD_DIR . '/' . $item;
         $images[] = [
@@ -255,6 +263,34 @@ function cms_validate_image_upload(string $filename, string $binary_data, ?int $
     }
 
     return ['ok' => true, 'ext' => $ext, 'mime_type' => $info['mime'], 'size_bytes' => $size];
+}
+
+/**
+ * Prüft ein Bild für assets/images/ und liefert die zu speichernden Daten.
+ *
+ * Rasterbilder bleiben unverändert. Bei SVG ist es die bereinigte Fassung aus
+ * cms_sanitize_svg(), deshalb darf ein Aufrufer nie seine eigenen Bytes
+ * speichern, sondern nur "data" aus dem Ergebnis.
+ *
+ * @return array{ok: true, data: string}|array{ok: false, code: string, error: string}
+ */
+function cms_prepare_content_image(string $filename, string $binary_data, ?int $max_size = null): array {
+    $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+    if (!in_array($ext, CMS_CONTENT_IMAGE_EXT, true)) {
+        return cms_media_error('invalid_extension', 'Ungültige Dateiendung. Erlaubt: JPG, PNG, GIF, WebP, SVG.');
+    }
+
+    if ($ext !== 'svg') {
+        $validation = cms_validate_image_upload($filename, $binary_data, $max_size);
+        return $validation['ok'] ? ['ok' => true, 'data' => $binary_data] : $validation;
+    }
+
+    $max_size ??= defined('MAX_UPLOAD_SIZE') ? (int) MAX_UPLOAD_SIZE : CMS_MEDIA_DEFAULT_MAX_UPLOAD;
+    if (strlen($binary_data) > $max_size) {
+        return cms_media_error('too_large', 'Datei zu groß. Maximum: ' . (int) round($max_size / 1024 / 1024) . ' MB.');
+    }
+    $result = cms_sanitize_svg($binary_data);
+    return $result['ok'] ? ['ok' => true, 'data' => $result['svg']] : $result;
 }
 
 // ─── Dateiname-Sanitizing ───────────────────────────────────────────────────────

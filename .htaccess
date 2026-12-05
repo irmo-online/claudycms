@@ -30,6 +30,20 @@ Options -Indexes
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
     Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
+
+    # SVG kann Skripte enthalten. In einer Seite als Bild eingebunden laufen sie
+    # nie, direkt im Browser geoeffnet schon. lib/svg.php prueft jeden Upload,
+    # diese Regel sperrt Skripte und Nachladen zusaetzlich, auch fuer Dateien,
+    # die per FTP dazukommen. Steht hier und nicht in assets/images/, weil der
+    # Bilderordner zur Instanz gehoert und bei Updates unangetastet bleibt.
+    <FilesMatch "(?i)\.svgz?$">
+        Header always set Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+    </FilesMatch>
+</IfModule>
+
+# Ohne den richtigen Typ zeigt der Browser SVG wegen "nosniff" nicht an.
+<IfModule mod_mime.c>
+    AddType image/svg+xml .svg
 </IfModule>
 
 # ─── URL Rewriting (Frontend Router) ─────────────────────────────────────────

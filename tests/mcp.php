@@ -132,6 +132,7 @@ function build_webroot(string $repo_root, string $tmp_root): void {
     copy($repo_root . '/lib/enums.php', $tmp_root . '/lib/enums.php');
     copy($repo_root . '/lib/content.php', $tmp_root . '/lib/content.php');
     copy($repo_root . '/lib/media.php', $tmp_root . '/lib/media.php');
+    copy($repo_root . '/lib/svg.php', $tmp_root . '/lib/svg.php');
     copy($repo_root . '/lib/styles.php', $tmp_root . '/lib/styles.php');
     copy($repo_root . '/lib/fonts.php', $tmp_root . '/lib/fonts.php');
     // Vierter Fall desselben Musters (nach tests/admin.php zweimal und
@@ -609,20 +610,20 @@ $r     = rpc('tools/list');
 $tools = $r['json']['result']['tools'] ?? [];
 $names = array_column($tools, 'name');
 
-// Vier Bild-Tools zusätzlich zu den fünf Seiten-Tools. Dazu alle fünf Style-Tools, die zwei Landingpage-Tools und
+// Fünf Bild-Tools zusätzlich zu den fünf Seiten-Tools. Dazu alle fünf Style-Tools, die zwei Landingpage-Tools und
 // die drei Redirect-Tools (301-Redirect-Verwaltung) sowie list_categories.
-is_same(count($tools), 20, 'zwanzig Tools werden angeboten');
+is_same(count($tools), 21, 'einundzwanzig Tools werden angeboten');
 is_same(
     $names,
     [
         'list_pages', 'get_page', 'create_page', 'update_page', 'delete_page',
         'create_landingpage', 'update_landingpage',
         'list_categories',
-        'list_images', 'get_image', 'upload_image', 'delete_image',
+        'list_images', 'get_image', 'upload_image', 'create_svg', 'delete_image',
         'get_styles', 'update_styles', 'get_custom_css', 'update_custom_css', 'restore_styles',
         'list_redirects', 'create_redirect', 'delete_redirect',
     ],
-    'die fuenf Seiten-, zwei Landingpage-, vier Bild-, fuenf Style- und drei Redirect-Tools plus list_categories, in dieser Reihenfolge'
+    'die fuenf Seiten-, zwei Landingpage-, fuenf Bild-, fuenf Style- und drei Redirect-Tools plus list_categories, in dieser Reihenfolge'
 );
 
 $by_name = array_combine($names, $tools);
@@ -957,6 +958,49 @@ is_same(image_file('test.png'), false, 'es wurde keine Datei angelegt');
 
 $r = call_tool('upload_image', []);
 ok(tool_failed($r), 'upload_image ohne Argumente liefert ebenfalls isError');
+
+// ── SVG-Grafiken ──
+
+group('create_svg');
+
+reset_rate_limits();
+
+$svg_code = '<svg viewBox="0 0 200 100"><rect width="200" height="100" fill="#eee"/><text x="10" y="50">Größe</text></svg>';
+
+$r = call_tool('create_svg', ['filename' => 'ablauf.svg', 'alt' => 'Ablauf [in] *drei* Schritten', 'svg' => $svg_code]);
+ok(!tool_failed($r), 'create_svg speichert eine gueltige Grafik');
+ok(str_contains(tool_text($r), '"markdown": "![Ablauf in drei Schritten](/assets/images/ablauf.svg)"'), 'die Antwort enthaelt die Markdown-Zeile, Alt-Text ohne Markdown-Zeichen');
+$first_svg = (string) image_file('ablauf.svg');
+ok(str_contains($first_svg, 'xmlns="http://www.w3.org/2000/svg"'), 'der fehlende Namensraum ist ergaenzt');
+ok(str_contains($first_svg, 'Größe'), 'Umlaute bleiben erhalten');
+
+$r = call_tool('create_svg', ['filename' => 'ablauf', 'alt' => 'Neue Fassung', 'svg' => str_replace('#eee', '#ddd', $svg_code)]);
+ok(str_contains(tool_text($r), '/assets/images/ablauf-1.svg'), 'ein vergebener Name bekommt eine Zahl, auch ohne Endung im Argument');
+is_same(image_file('ablauf.svg'), $first_svg, 'die erste Fassung ist unveraendert');
+ok(str_contains((string) image_file('ablauf-1.svg'), '#ddd'), 'die neue Fassung liegt daneben');
+
+$r = call_tool('create_svg', ['filename' => '../../lib/boese.svg', 'alt' => 'x', 'svg' => $svg_code]);
+ok(!is_file($tmp_root . '/lib/boese.svg'), 'ein Pfad im Dateinamen fuehrt nicht aus dem Bilderordner');
+$r = call_tool('create_svg', ['filename' => '???', 'alt' => 'x', 'svg' => $svg_code]);
+ok(tool_failed($r), 'ein Name ohne brauchbare Zeichen wird abgelehnt');
+
+foreach (['filename', 'alt', 'svg'] as $missing) {
+    $r = call_tool('create_svg', array_diff_key(['filename' => 'fehlt.svg', 'alt' => 'x', 'svg' => $svg_code], [$missing => 1]));
+    ok(tool_failed($r), "create_svg ohne {$missing} -> isError");
+}
+$r = call_tool('create_svg', ['filename' => 'skript.svg', 'alt' => 'x', 'svg' => '<svg viewBox="0 0 1 1"><script>alert(1)</script></svg>']);
+ok(tool_failed($r) && str_contains(tool_text($r), '<script>'), 'ein Skript wird abgelehnt, die Meldung nennt das Element');
+is_same(image_file('skript.svg'), false, 'und nichts gespeichert');
+$r = call_tool('create_svg', ['filename' => 'klassen.svg', 'alt' => 'x', 'svg' => '<svg viewBox="0 0 1 1"><rect class="c-blue"/></svg>']);
+ok(tool_failed($r) && str_contains(tool_text($r), '<style>'), 'Klassen ohne <style>-Block werden abgelehnt');
+
+$r = call_tool('list_images');
+ok(str_contains(tool_text($r), '"mime_type": "image/svg+xml"'), 'list_images fuehrt SVG mit richtigem Typ');
+$r = call_tool('get_image', ['filename' => 'ablauf.svg']);
+is_same($r['json']['result']['content'][0]['type'] ?? null, 'text', 'get_image liefert SVG als Text, nicht als Bild-Block');
+ok(str_contains(tool_text($r), $first_svg), 'mit dem vollstaendigen Quelltext');
+$r = call_tool('delete_image', ['filename' => 'ablauf-1.svg']);
+ok(!tool_failed($r) && image_file('ablauf-1.svg') === false, 'delete_image loescht auch SVG');
 
 // ── Bilder loeschen ──
 
@@ -1506,6 +1550,12 @@ is_same(count(history_files('neue-seite')), 20, 'das Pruning haelt die Historie 
 $r = call_tool('delete_image', ['filename' => 'vorhanden.png']);
 ok(tool_failed($r), 'auch delete_image wird bei ausgeschoepftem Limit abgewiesen');
 is_same(image_file('vorhanden.png'), $png_bytes, 'die Fixture ist unangetastet');
+// Der allgemeine Zaehler (60 Anfragen pro Minute) waere sonst vor Ende der
+// Gruppe erschoepft, der Schreib-Zaehler bleibt ausgeschoepft.
+reset_ip_rate_limit();
+$r = call_tool('create_svg', ['filename' => 'limit.svg', 'alt' => 'x', 'svg' => $svg_code]);
+ok(tool_failed($r) && str_contains(tool_text($r), 'Tageslimit'), 'auch create_svg wird bei ausgeschoepftem Limit abgewiesen');
+is_same(image_file('limit.svg'), false, 'und speichert nichts');
 
 // list_images/get_image bleiben trotz ausgeschoepftem Schreib-Limit unbegrenzt.
 $r = call_tool('list_images');
@@ -1599,15 +1649,15 @@ $creator_token = add_test_user($tmp_root, 'content_creator');
 $r         = rpc('tools/list', [], 1, $creator_token);
 $c_tools   = $r['json']['result']['tools'] ?? [];
 $c_names   = array_column($c_tools, 'name');
-is_same(count($c_names), 12, 'Content Creator sieht nur die zwoelf Content-/Landingpage-/Kategorien-/Bild-Tools');
+is_same(count($c_names), 13, 'Content Creator sieht nur die dreizehn Content-/Landingpage-/Kategorien-/Bild-Tools');
 is_same(
     $c_names,
-    ['list_pages', 'get_page', 'create_page', 'update_page', 'delete_page', 'create_landingpage', 'update_landingpage', 'list_categories', 'list_images', 'get_image', 'upload_image', 'delete_image'],
+    ['list_pages', 'get_page', 'create_page', 'update_page', 'delete_page', 'create_landingpage', 'update_landingpage', 'list_categories', 'list_images', 'get_image', 'upload_image', 'create_svg', 'delete_image'],
     'keine Styles-Tools in der Liste, Reihenfolge wie beim Admin'
 );
 
 $r = rpc('tools/list', [], 1, $token);
-is_same(count($r['json']['result']['tools'] ?? []), 20, 'Admin sieht weiterhin alle zwanzig Tools (Regression)');
+is_same(count($r['json']['result']['tools'] ?? []), 21, 'Admin sieht weiterhin alle einundzwanzig Tools (Regression)');
 
 // Erlaubtes Tool funktioniert für den Content Creator ganz normal.
 $r = rpc('tools/call', ['name' => 'list_pages', 'arguments' => new stdClass()], 1, $creator_token);
