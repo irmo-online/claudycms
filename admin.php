@@ -50,6 +50,9 @@ require_once __DIR__ . '/lib/media.php';
 // bereits definiert.
 require_once __DIR__ . '/lib/branding.php';
 
+// Profilbilder — nutzt ebenfalls cms_validate_image_upload().
+require_once __DIR__ . '/lib/avatars.php';
+
 // Enums für Rollen, Status und Einstellungs-Werte — geteilt mit mcp.php und
 // install.php. Muss vor lib/users.php stehen, das die Enums zur Laufzeit
 // nutzt.
@@ -287,6 +290,8 @@ $post_handlers = [
     // Mein Profil, Benutzer
     'save_profile'           => handle_save_profile(...),
     'regenerate_own_token'   => handle_regenerate_own_token(...),
+    'upload_avatar'          => handle_upload_avatar(...),
+    'delete_avatar'          => handle_delete_avatar(...),
     'invite_user'            => handle_invite_user(...),
     'send_user_token'        => handle_send_user_token(...),
     'regenerate_user_token'  => handle_regenerate_user_token(...),

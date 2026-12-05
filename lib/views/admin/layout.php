@@ -52,7 +52,7 @@ if (!defined('CMS_ENTRY')) {
         <a href="<?= e(SITE_URL) ?>" target="_blank">Website ansehen</a>
         <a href="admin.php?action=logout">Abmelden</a>
     </div>
-    <a href="admin.php?action=profile" class="admin-topbar-profile"><?= admin_nav_icon('profile') ?> Mein Profil</a>
+    <a href="admin.php?action=profile" class="admin-topbar-profile"><?= $me !== null ? admin_avatar($me, 'sm') : admin_nav_icon('profile') ?> Mein Profil</a>
 </header>
 
 <div class="container">

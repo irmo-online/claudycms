@@ -9,6 +9,7 @@ declare(strict_types=1);
  *   - admin_css_link()     <link> auf assets/admin.css mit Cache-Buster
  *   - admin_nav_icon()     Inline-SVG für Sidebar und Topbar
  *   - admin_enum_options() <option>-Liste aus Enum-Fällen
+ *   - admin_avatar()       Profilbild oder Initialen eines Benutzers
  */
 if (!defined('CMS_ENTRY')) {
     http_response_code(403);
@@ -88,4 +89,18 @@ function admin_enum_options(array $cases, string $selected): string {
             . e($case->label()) . '</option>';
     }
     return $html;
+}
+
+/**
+ * Profilbild eines Benutzers als rundes <img>, ohne Bild seine Initialen.
+ * $size ist eine der Größen aus assets/admin.css (sm, md, lg).
+ */
+function admin_avatar(array $user, string $size = 'sm'): string {
+    $class = 'avatar avatar-' . (in_array($size, ['sm', 'md', 'lg'], true) ? $size : 'sm');
+    $src   = cms_avatar_src($user);
+    if ($src !== '') {
+        return '<img src="' . e($src) . '" alt="" class="' . $class . '">';
+    }
+    return '<span class="' . $class . ' avatar-initials" aria-hidden="true">'
+        . e(cms_user_initials((string)($user['email'] ?? ''))) . '</span>';
 }
