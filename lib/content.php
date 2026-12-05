@@ -366,6 +366,52 @@ function cms_is_draft(array $meta): bool {
 }
 
 /**
+ * Slug einer Seite: aus dem Frontmatter, sonst aus Ordnerpfad und Dateiname.
+ *
+ * Eigene Funktion, weil neben dem Index auch die Auslieferung des rohen
+ * Markdowns den Slug braucht, um auf die HTML-Seite zu verweisen.
+ */
+function cms_page_slug(string $rel, array $meta): string {
+    if (!empty($meta['slug'])) {
+        return (string)$meta['slug'];
+    }
+    return preg_replace('/\.md$/i', '', $rel);
+}
+
+/**
+ * Kanonische Adresse einer Seite: das Frontmatter-Feld "canonical", sonst
+ * Domain plus Slug. HTML-Seite und rohes Markdown nutzen dieselbe Regel,
+ * damit beide auf dieselbe Adresse zeigen.
+ */
+function cms_page_canonical_url(array $meta, string $slug, string $site_url): string {
+    if (!empty($meta['canonical'])) {
+        return (string)$meta['canonical'];
+    }
+    return $site_url . '/' . $slug;
+}
+
+/**
+ * Öffentliche Adresse der rohen Markdown-Datei. Jedes Pfadsegment wird
+ * einzeln kodiert, die Schrägstriche der Unterordner bleiben stehen.
+ */
+function cms_raw_markdown_url(string $rel, string $site_url): string {
+    $segments = array_map('rawurlencode', explode('/', $rel));
+    return $site_url . '/content/' . implode('/', $segments);
+}
+
+/**
+ * Wert für den HTTP-Header "Link" mit rel="canonical".
+ *
+ * Steuerzeichen und spitze Klammern fliegen raus: die URL kann aus dem
+ * Frontmatter kommen, und eine spitze Klammer würde den Header-Wert
+ * vorzeitig beenden.
+ */
+function cms_canonical_link_header(string $url): string {
+    $clean = preg_replace('/[\x00-\x20\x7F<>]/', '', $url);
+    return '<' . $clean . '>; rel="canonical"';
+}
+
+/**
  * Baut den nach Slug indizierten Seitenkatalog.
  *
  * Der Slug kommt aus dem Frontmatter; fehlt er, wird er aus Ordnerpfad und
@@ -391,11 +437,7 @@ function cms_build_content_index(?string $dir = null, string $prefix = '', bool 
             continue;
         }
 
-        if (!empty($meta['slug'])) {
-            $slug = (string)$meta['slug'];
-        } else {
-            $slug = preg_replace('/\.md$/i', '', $rel);
-        }
+        $slug = cms_page_slug($rel, $meta);
 
         $parent = strpos($rel, '/') !== false ? dirname($rel) : null;
 

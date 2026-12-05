@@ -708,6 +708,30 @@ $r = request('POST', '/admin.php', [
 ]);
 ok(str_contains($r['body'], 'bereits veröffentlicht'), 'ein zweites Veröffentlichen wird abgewiesen');
 
+// ── Verweis auf die rohe Markdown-Fassung ──
+
+group('Markdown-Fassung: Verweis im Kopf und Canonical-Header');
+
+@mkdir($tmp_root . '/content/work', 0755, true);
+put($tmp_root . '/content/work/alpha.md', "---\ntitle: Alpha\n---\n\nUnterordner.\n");
+put($tmp_root . '/content/eigener-slug.md', "---\ntitle: Eigen\nslug: anderer-slug\n---\n\nText.\n");
+put($tmp_root . '/content/mit-canonical.md', "---\ntitle: Kanon\ncanonical: https://example.test/original\n---\n\nText.\n");
+put($tmp_root . '/content/md-landing.md', "---\ntitle: Landing\ncontentType: html\n---\n\n<section>HTML</section>\n");
+
+$r = request('GET', '/index.php?slug=ki-entwurf');
+ok(str_contains($r['body'], '<link rel="alternate" type="text/markdown" href="' . $base_url . '/content/ki-entwurf.md">'), 'normale Seite verweist auf ihre Markdown-Fassung');
+$r = request('GET', '/index.php?slug=work/alpha');
+ok(str_contains($r['body'], 'href="' . $base_url . '/content/work/alpha.md"'), 'Seite im Unterordner verweist auf den Pfad mit Ordner');
+$r = request('GET', '/index.php?slug=anderer-slug');
+ok(str_contains($r['body'], 'href="' . $base_url . '/content/eigener-slug.md"'), 'eigener Slug: der Verweis nutzt den Dateinamen');
+ok(!str_contains(request('GET', '/index.php?slug=md-landing')['body'], 'text/markdown'), 'Landingpage hat keinen Verweis');
+ok(!str_contains(request('GET', '/index.php?slug=gibt-es-nicht')['body'], 'text/markdown'), '404-Seite hat keinen Verweis');
+
+is_same(header_value(request('GET', '/index.php?raw=ki-entwurf.md'), 'Link'), '<' . $base_url . '/ki-entwurf>; rel="canonical"', 'rohes Markdown zeigt per Canonical auf die HTML-Seite');
+is_same(header_value(request('GET', '/index.php?raw=work/alpha.md'), 'Link'), '<' . $base_url . '/work/alpha>; rel="canonical"', 'Unterordner: Canonical mit Ordnerpfad');
+is_same(header_value(request('GET', '/index.php?raw=eigener-slug.md'), 'Link'), '<' . $base_url . '/anderer-slug>; rel="canonical"', 'eigener Slug: Canonical auf den Slug, nicht den Dateinamen');
+is_same(header_value(request('GET', '/index.php?raw=mit-canonical.md'), 'Link'), '<https://example.test/original>; rel="canonical"', 'Canonical aus dem Frontmatter gilt auch für das Markdown');
+
 // ── Zurück auf Entwurf ──
 
 group('Zurück auf Entwurf');

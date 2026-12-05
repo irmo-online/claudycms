@@ -112,6 +112,12 @@ if (isset($_GET['raw'])) {
         exit("404 Not Found\n");
     }
 
+    // Die Datei ist inhaltlich ein Duplikat der HTML-Seite. Der Canonical-
+    // Header lenkt Suchmaschinen auf die HTML-Seite, KI-Systeme können das
+    // Markdown trotzdem lesen (anders als bei noindex).
+    $raw_rel  = substr($raw_file, strlen(CONTENT_DIR) + 1);
+    $raw_slug = cms_page_slug($raw_rel, $raw_data['meta']);
+    header('Link: ' . cms_canonical_link_header(cms_page_canonical_url($raw_data['meta'], $raw_slug, SITE_URL)));
     header('Content-Type: text/markdown; charset=utf-8');
     readfile($raw_file);
     exit;
@@ -607,6 +613,7 @@ if ($requested_slug === '404' || !isset($content_index[$requested_slug])) {
     $page_content = '<p>Die angeforderte Seite existiert leider nicht.</p>';
     $page_meta = [];
     $canonical_url = '';
+    $markdown_url = '';
     $is_landingpage = false;
     $page_category_names = [];
 
@@ -667,7 +674,10 @@ if ($requested_slug === '404' || !isset($content_index[$requested_slug])) {
         : [];
     // Canonical: optionales Frontmatter-Override, sonst
     // wie bisher automatisch aus SITE_URL + Slug.
-    $canonical_url = !empty($page_meta['canonical']) ? $page_meta['canonical'] : SITE_URL . '/' . $requested_slug;
+    $canonical_url = cms_page_canonical_url($page_meta, $requested_slug, SITE_URL);
+    // Verweis auf die rohe Markdown-Fassung, damit KI-Systeme sie finden.
+    // Landingpages bestehen aus rohem HTML, dort gibt es kein Markdown.
+    $markdown_url = $is_landingpage ? '' : cms_raw_markdown_url($entry['rel'], SITE_URL);
 }
 
 // Search-Console-Verifizierungscode — sitesweiter Einstellungswert, kein
@@ -723,6 +733,9 @@ function is_active(string $item_slug, string $current): bool {
     <meta name="robots" content="<?= htmlspecialchars($page_robots) ?>">
     <?php if ($canonical_url): ?>
     <link rel="canonical" href="<?= htmlspecialchars($canonical_url) ?>">
+    <?php endif; ?>
+    <?php if ($markdown_url): ?>
+    <link rel="alternate" type="text/markdown" href="<?= htmlspecialchars($markdown_url) ?>">
     <?php endif; ?>
     <!-- Open Graph / Twitter Card -->
     <meta property="og:type" content="website">
