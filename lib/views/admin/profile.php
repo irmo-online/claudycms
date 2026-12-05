@@ -54,6 +54,30 @@ if (!defined('CMS_ENTRY')) {
     </div>
 
     <div class="settings-section mt-section">
+        <h2>Profilbild</h2>
+        <div class="avatar-editor">
+            <?= admin_avatar($me, 'lg') ?>
+            <div>
+                <form method="post" enctype="multipart/form-data">
+                    <?= csrf_field() ?>
+                    <div class="form-group">
+                        <label for="avatar">Neues Bild</label>
+                        <input type="file" id="avatar" name="avatar" accept=".jpg,.jpeg,.png,.webp" required>
+                        <div class="settings-hint">JPG, PNG oder WebP, höchstens 1 MB. Erscheint nur im Admin, rund zugeschnitten.</div>
+                    </div>
+                    <button type="submit" name="upload_avatar" class="btn btn-primary btn-sm">Hochladen</button>
+                </form>
+                <?php if (cms_avatar_src($me) !== ''): ?>
+                    <form method="post" class="mt-section" data-confirm="Profilbild wirklich entfernen?">
+                        <?= csrf_field() ?>
+                        <button type="submit" name="delete_avatar" class="btn btn-outline btn-sm">Bild entfernen</button>
+                    </form>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+
+    <div class="settings-section mt-section">
         <h2>Mein KI-Zugang (MCP)</h2>
         <?php if (!$own_token_set): ?>
             <p class="settings-hint">Noch kein eigener Connector-Token eingerichtet.</p>

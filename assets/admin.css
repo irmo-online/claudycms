@@ -51,6 +51,13 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
 .admin-topbar { height: 56px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 1.5rem; background: var(--white); border-bottom: 1px solid var(--border); }
 .admin-topbar-profile { display: flex; align-items: center; gap: 0.5rem; color: var(--text); text-decoration: none; font-size: 0.85rem; font-weight: 600; }
 .admin-topbar-profile svg { width: 18px; height: 18px; }
+/* Profilbilder: rund zugeschnitten, ohne Bild die Initialen auf Farbfläche. */
+.avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 50%; object-fit: cover; background: var(--border); color: var(--text); font-weight: 600; line-height: 1; vertical-align: middle; }
+.avatar-sm { width: 28px; height: 28px; font-size: 0.7rem; }
+.avatar-md { width: 48px; height: 48px; font-size: 1rem; }
+.avatar-lg { width: 96px; height: 96px; font-size: 1.75rem; }
+.avatar-editor { display: flex; gap: 1.5rem; align-items: flex-start; }
+.file-item-name .avatar { margin-right: 0.5rem; }
 .admin-topbar-links { display: flex; gap: 1.25rem; align-items: center; }
 .admin-topbar-links a { color: var(--text-light); text-decoration: none; font-size: 0.85rem; }
 .admin-topbar-links a:hover { color: var(--text); }

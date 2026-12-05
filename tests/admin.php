@@ -144,6 +144,8 @@ function build_webroot(string $repo_root, string $tmp_root, string $password, in
     // zwingend ein. Sechster Fall desselben Musters: ohne die Datei im
     // Wegwerf-Webroot bricht das kopierte admin.php mit Fatal Error ab.
     copy($repo_root . '/lib/branding.php', $tmp_root . '/lib/branding.php');
+    // Profilbilder — admin.php bindet lib/avatars.php zwingend ein.
+    copy($repo_root . '/lib/avatars.php', $tmp_root . '/lib/avatars.php');
     // Kategorienliste — admin.php bindet lib/categories.php zwingend ein.
     copy($repo_root . '/lib/categories.php', $tmp_root . '/lib/categories.php');
     // Eigene Schriften — admin.php bindet lib/fonts.php zwingend ein.
@@ -562,6 +564,13 @@ define('CMS_USERS_FILE', $tmp_root . '/config/users.json');
 require_once $tmp_root . '/lib/enums.php';
 require_once $tmp_root . '/lib/users.php';
 require_once $tmp_root . '/lib/config.php';
+require_once $tmp_root . '/lib/avatars.php';
+
+is_same(cms_user_initials('anna.berg@example.test'), 'AB', 'Initialen aus zwei Namensteilen');
+is_same(cms_user_initials('info@example.test'), 'I', 'Initiale aus einem Namensteil');
+is_same(cms_user_initials('élise-o@example.test'), 'ÉO', 'Initialen mit Umlaut bleiben ganz');
+ok(!cms_avatar_name_valid('../config/users.json') && !cms_avatar_name_valid('abc.png') && cms_avatar_name_valid(str_repeat('0', 32) . '.webp'), 'nur selbst erzeugte Dateinamen gelten als Profilbild');
+ok(cms_avatar_delete('../../config/users.json') && is_file($tmp_root . '/config/users.json'), 'Löschen mit fremdem Pfad rührt nichts an');
 
 // Rollen-Rechte-Tabelle (Role in lib/enums.php) direkt, ohne HTTP-Umweg.
 ok(cms_role_can('admin', 'users') && cms_role_can('admin', 'redirects'), 'admin hat users und redirects');
@@ -1902,6 +1911,49 @@ ok(preg_match('#/mcp\.php/([0-9a-f]{64})#', $r['body']) === 1, 'Antwort enthält
 $new_profile_user = find_test_user($tmp_root, 'neue-adresse@example.test');
 ok($new_profile_user['mcp_token_hash'] !== $old_profile_hash, 'mcp_token_hash des Content Creators hat sich wirklich geändert');
 
+group('Mein Profil: Profilbild');
+
+ok(str_contains($profile_page3, 'class="avatar avatar-lg avatar-initials"') && str_contains($profile_page3, '>NA</span>'), 'ohne Bild erscheinen die Initialen aus der E-Mail');
+$avatar_csrf = csrf_from($profile_page3);
+
+$r = upload_file('/admin.php', ['csrf_token' => $avatar_csrf, 'upload_avatar' => '1'],
+    ['avatar' => ['name' => 'ich.png', 'type' => 'image/png', 'data' => $png_bytes]]);
+ok(str_contains($r['body'], 'Profilbild gespeichert'), 'Upload eines PNG meldet Erfolg');
+$avatar_first = (string) (find_test_user($tmp_root, 'neue-adresse@example.test')['avatar'] ?? '');
+ok(preg_match('/^[a-f0-9]{32}\.png$/', $avatar_first) === 1, 'users.json hält einen Zufallsnamen, nicht den Originalnamen');
+ok(is_file($tmp_root . '/assets/avatars/' . $avatar_first), 'die Datei liegt in assets/avatars/');
+$profile_with_avatar = request('GET', '/admin.php?action=profile')['body'];
+ok(str_contains($profile_with_avatar, 'src="assets/avatars/' . $avatar_first . '?v='), 'Profilseite zeigt das Bild');
+ok(substr_count($profile_with_avatar, 'assets/avatars/' . $avatar_first) >= 2, 'die Kopfzeile zeigt das Bild ebenfalls');
+ok(str_contains($profile_with_avatar, 'name="delete_avatar"'), 'mit Bild gibt es den Knopf zum Entfernen');
+
+$r = upload_file('/admin.php', ['csrf_token' => $avatar_csrf, 'upload_avatar' => '1'],
+    ['avatar' => ['name' => 'neu.png', 'type' => 'image/png', 'data' => $png_bytes]]);
+$avatar_second = (string) (find_test_user($tmp_root, 'neue-adresse@example.test')['avatar'] ?? '');
+ok($avatar_second !== '' && $avatar_second !== $avatar_first, 'ein neues Bild bekommt einen neuen Namen');
+clearstatcache(); // der Testprozess hat die Datei vorher selbst geprüft
+ok(!is_file($tmp_root . '/assets/avatars/' . $avatar_first), 'das alte Bild ist gelöscht');
+
+foreach ([
+    ['bild.gif', $png_bytes, 'GIF-Endung', 'Erlaubt: JPG, PNG, WebP'],
+    ['bild.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>', 'SVG', 'Erlaubt: JPG, PNG, WebP'],
+    ['shell.png', '<?php echo 1; ?>', 'PHP mit PNG-Endung', 'kein gültiges Bild'],
+    ['gross.png', $png_bytes . str_repeat('A', 1048577), 'Datei über 1 MB', 'Maximum: 1 MB'],
+] as [$bad_name, $bad_data, $bad_what, $bad_message]) {
+    $r = upload_file('/admin.php', ['csrf_token' => $avatar_csrf, 'upload_avatar' => '1'],
+        ['avatar' => ['name' => $bad_name, 'type' => 'image/png', 'data' => $bad_data]]);
+    ok(!str_contains($r['body'], 'Profilbild gespeichert') && str_contains($r['body'], $bad_message), $bad_what . ' wird mit passender Meldung abgelehnt');
+}
+is_same((string) (find_test_user($tmp_root, 'neue-adresse@example.test')['avatar'] ?? ''), $avatar_second, 'nach den Ablehnungen gilt weiter das vorige Bild');
+clearstatcache();
+is_same(count(glob($tmp_root . '/assets/avatars/*.*')), 1, 'abgelehnte Uploads hinterlassen keine Datei');
+
+$r = request('POST', '/admin.php', ['csrf_token' => $avatar_csrf, 'delete_avatar' => '1']);
+ok(str_contains($r['body'], 'Profilbild entfernt'), 'Entfernen meldet Erfolg');
+clearstatcache();
+ok(!is_file($tmp_root . '/assets/avatars/' . $avatar_second), 'die Datei ist weg');
+is_same((string) (find_test_user($tmp_root, 'neue-adresse@example.test')['avatar'] ?? 'fehlt'), '', 'users.json hat kein Bild mehr');
+
 // Seite speichern als Content Creator: eigene E-Mail statt die
 // des Admins, und überhaupt möglich — es gibt kein
 // Ownership-Modell, alle Nutzer bearbeiten alle Seiten.
@@ -1970,6 +2022,26 @@ ok(str_contains($r['body'], 'Bild gelöscht'), 'Content Creator kann ein Bild l�
 ok(!is_file($tmp_root . '/assets/images/cc-bild.png'), 'Bilddatei ist wirklich weg');
 
 $cookie = $profile_admin_cookie; // zurück zur Admin-Session für die restlichen Tests
+
+group('Benutzer löschen räumt das Profilbild auf');
+
+$avatar_user = cms_create_user('bild-weg@example.test', 'content_creator');
+ok($avatar_user['ok'] ?? false, 'Wegwerf-Benutzer angelegt');
+$avatar_user_id = (string) find_test_user($tmp_root, 'bild-weg@example.test')['id'];
+$avatar_orphan  = str_repeat('ab', 16) . '.png';
+@mkdir($tmp_root . '/assets/avatars', 0755, true);
+put($tmp_root . '/assets/avatars/' . $avatar_orphan, $png_bytes);
+cms_update_user_fields($avatar_user_id, ['avatar' => $avatar_orphan]);
+$users_page = request('GET', '/admin.php?action=users')['body'];
+ok(str_contains($users_page, 'assets/avatars/' . $avatar_orphan), 'Benutzerliste zeigt das Profilbild');
+$r = request('POST', '/admin.php', [
+    'csrf_token'  => csrf_from($users_page),
+    'user_id'     => $avatar_user_id,
+    'delete_user' => '1',
+]);
+ok(str_contains($r['body'], 'Nutzer gelöscht'), 'Benutzer gelöscht');
+clearstatcache();
+ok(!is_file($tmp_root . '/assets/avatars/' . $avatar_orphan), 'sein Profilbild ist mit gelöscht');
 
 group('Landingpage speichern: Whitelist-Fix in $frontmatter_keys');
 // Ohne den Fix würden contentType/pageStyle bei jedem Backend-Speichern
@@ -2491,6 +2563,8 @@ foreach ([
     'save_contact_settings'  => 'settings',
     'save_profile'           => 'profile',
     'regenerate_own_token'   => 'profile',
+    'upload_avatar'          => 'profile',
+    'delete_avatar'          => 'profile',
     'invite_user'            => 'users',
     'send_user_token'        => 'users',
     'regenerate_user_token'  => 'users',
