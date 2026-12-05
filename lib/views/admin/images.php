@@ -15,8 +15,8 @@ if (!defined('CMS_ENTRY')) {
         <form method="post" enctype="multipart/form-data" class="upload-form">
             <?= csrf_field() ?>
             <div class="form-group flush">
-                <label>Bild hochladen (max. <?= MAX_UPLOAD_SIZE / 1024 / 1024 ?> MB — JPG, PNG, GIF, WebP)</label>
-                <input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp" required>
+                <label>Bild hochladen (max. <?= MAX_UPLOAD_SIZE / 1024 / 1024 ?> MB — JPG, PNG, GIF, WebP, SVG)</label>
+                <input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml,.svg" required>
             </div>
             <button type="submit" name="upload_image" class="btn btn-primary btn-sm">Hochladen</button>
         </form>

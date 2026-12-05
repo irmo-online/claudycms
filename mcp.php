@@ -22,7 +22,7 @@
  *
  * Methoden:  initialize · notifications/* · ping · tools/list · tools/call
  * Tools:     list_pages · get_page · create_page · update_page · delete_page
- *            list_images · get_image · upload_image · delete_image
+ *            list_images · get_image · upload_image · create_svg · delete_image
  *            get_styles · update_styles · get_custom_css · update_custom_css
  *            restore_styles
  *            create_landingpage · update_landingpage — eigener
@@ -412,6 +412,7 @@ const MCP_TOOL_PERMISSIONS = [
     'list_images'        => 'images',
     'get_image'          => 'images',
     'upload_image'       => 'images',
+    'create_svg'         => 'images',
     'delete_image'       => 'images',
     'get_styles'         => 'styles',
     'update_styles'      => 'styles',
@@ -694,7 +695,8 @@ function mcp_tool_definitions(): array {
             'name'        => 'get_image',
             'description' => 'Liest ein einzelnes Bild anhand seines Dateinamens. Gibt bei '
                 . 'Dateien bis 5 MB das Bild direkt zur Ansicht zurück, bei größeren nur '
-                . 'Metadaten und die öffentliche URL.',
+                . 'Metadaten und die öffentliche URL. Bei SVG-Grafiken kommt der Quelltext '
+                . 'zurück, als Grundlage für eine neue Fassung mit create_svg.',
             'inputSchema' => [
                 'type'       => 'object',
                 'properties' => [
@@ -708,7 +710,8 @@ function mcp_tool_definitions(): array {
             'name'        => 'upload_image',
             'description' => 'Vorübergehend deaktiviert. Bild-Upload per Chat ist aktuell nicht '
                 . 'verfügbar — verweise den Nutzer stattdessen auf den Bild-Upload im '
-                . 'Admin-Backend der Website ("Bilder verwalten").',
+                . 'Admin-Backend der Website ("Bilder verwalten"). Ausnahme: SVG-Grafiken '
+                . 'lassen sich mit create_svg speichern.',
             'inputSchema' => [
                 'type'       => 'object',
                 'properties' => [
@@ -726,6 +729,45 @@ function mcp_tool_definitions(): array {
                     ],
                 ],
                 'required'             => ['filename', 'image_data'],
+                'additionalProperties' => false,
+            ],
+        ],
+        [
+            'name'        => 'create_svg',
+            'description' => 'Speichert eine SVG-Grafik (Diagramm, Schaubild, Illustration) in der '
+                . 'Medienverwaltung und gibt die fertige Markdown-Zeile zum Einbinden zurück. Füge '
+                . 'diese Zeile danach mit create_page oder update_page an der passenden Stelle in den '
+                . 'Artikel ein, SVG-Code direkt im Artikel wird nicht dargestellt. Die Grafik ist '
+                . 'sofort unter ihrer URL öffentlich. Vorhandene Grafiken werden nie überschrieben: '
+                . 'Jede Fassung bekommt einen neuen Namen, die alte bleibt liegen. Für eine neue '
+                . 'Fassung also auch die Markdown-Zeile im Artikel austauschen.',
+            'inputSchema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'filename' => [
+                        'type'        => 'string',
+                        'description' => 'Beschreibender Dateiname aus Kleinbuchstaben, Ziffern und '
+                            . 'Bindestrichen, z. B. "ablauf-redirects.svg". Umlaute als ae, oe, ue. '
+                            . 'Ist der Name vergeben, hängt das CMS eine Zahl an. Der tatsächliche '
+                            . 'Name steht in der Antwort.',
+                    ],
+                    'alt'      => [
+                        'type'        => 'string',
+                        'description' => 'Alt-Text: Was zeigt die Grafik? Ein kurzer Satz für '
+                            . 'Screenreader und Suchmaschinen.',
+                    ],
+                    'svg'      => [
+                        'type'        => 'string',
+                        'description' => 'Der vollständige SVG-Code von <svg> bis </svg>, mit viewBox. '
+                            . 'Die Grafik wird als eigenständige Datei eingebunden, das CSS der Website '
+                            . 'und der Chat-Oberfläche wirkt darin nicht. Deshalb feste Farbwerte statt '
+                            . 'CSS-Variablen, Klassen nur mit eigenem <style>-Block und Systemschriften '
+                            . '(z. B. font-family="system-ui, sans-serif"). Einen Hintergrund mitzeichnen, '
+                            . 'wenn die Grafik ihn braucht. Nicht erlaubt: script, foreignObject, Links, '
+                            . 'on…-Attribute, Animationselemente und externe Verweise.',
+                    ],
+                ],
+                'required'             => ['filename', 'alt', 'svg'],
                 'additionalProperties' => false,
             ],
         ],
@@ -1223,6 +1265,12 @@ function mcp_tool_get_image(array $args): never {
         mcp_tool_error('Die Datei liess sich nicht lesen.');
     }
 
+    // Bild-Blöcke sind nur für Rasterformate vorgesehen, SVG lehnen Clients
+    // dort ab. Der Quelltext nützt ohnehin mehr: er lässt sich weiterbearbeiten.
+    if ($mime === 'image/svg+xml') {
+        mcp_tool_ok('Dateiname: ' . basename($full) . "\nURL: {$url}\n\n{$data}");
+    }
+
     mcp_tool_content([
         ['type' => 'image', 'data' => base64_encode($data), 'mimeType' => $mime],
         ['type' => 'text', 'text' => "Dateiname: " . basename($full) . "\nURL: {$url}"],
@@ -1253,6 +1301,59 @@ function mcp_tool_upload_image(array $args): never {
         'Bild-Upload per Chat ist aktuell deaktiviert. Bitte das Bild stattdessen über '
         . 'das Admin-Backend der Website hochladen (Bereich "Bilder verwalten").'
     );
+}
+
+/**
+ * Speichert eine SVG-Grafik aus dem Chat. Anders als bei upload_image ist das
+ * zuverlässig: SVG ist kurzer, lesbarer Text, den das Modell ohnehin schreibt,
+ * und ein abgebrochener Text fällt sofort als ungültiges XML auf.
+ */
+function mcp_tool_create_svg(array $args): never {
+    $filename = mcp_require_string($args, 'filename');
+    $alt      = mcp_require_string($args, 'alt');
+    $svg      = mcp_require_string($args, 'svg');
+
+    $name = cms_sanitize_image_filename(preg_replace('/\.svg$/i', '', trim($filename)) . '.svg');
+    if (cms_resolve_image_path($name) === false) {
+        mcp_tool_error('Der Dateiname ist ungültig. Erlaubt sind Buchstaben, Ziffern und Bindestriche.');
+    }
+
+    // Zeichen, die der Markdown-Parser im Alt-Text als Auszeichnung oder als
+    // Ende der Klammer läse.
+    $alt = trim(preg_replace('/\s+/u', ' ', str_replace(['[', ']', '*', '`'], '', $alt)) ?? '');
+    if ($alt === '') {
+        mcp_tool_error('Das Feld "alt" enthält keinen verwendbaren Text.');
+    }
+
+    // Typisch für Grafiken aus dem Chat: Klassen, deren Farben nur in der
+    // Chat-Oberfläche definiert sind. Gespeichert wären die Flächen schwarz.
+    if (preg_match('/\sclass\s*=/', $svg) && !preg_match('/<style\b/', $svg)) {
+        mcp_tool_error(
+            'Die Grafik nutzt CSS-Klassen, bringt aber keinen <style>-Block mit. Das CSS der '
+            . 'Chat-Oberfläche und der Website wirkt in der Datei nicht. Bitte Farben und '
+            . 'Schriften direkt als Attribute eintragen oder einen <style>-Block ergänzen.'
+        );
+    }
+
+    $image = cms_prepare_content_image($name, $svg);
+    if (!$image['ok']) {
+        mcp_tool_error($image['error']);
+    }
+
+    // Erst nach der Prüfung zählen: Ein Fehlversuch speichert nichts und soll
+    // kein Kontingent verbrauchen.
+    mcp_guard_write_limit();
+
+    $stored = cms_store_image($name, $image['data']);
+    if ($stored === '') {
+        mcp_tool_error('Die Grafik liess sich nicht speichern.');
+    }
+
+    mcp_tool_json([
+        'filename' => $stored,
+        'url'      => mcp_site_url() . '/assets/images/' . $stored,
+        'markdown' => "![{$alt}](/assets/images/{$stored})",
+    ], 'Grafik gespeichert. Zum Einbinden die Zeile aus "markdown" in den Artikel übernehmen.');
 }
 
 function mcp_tool_delete_image(array $args): never {
@@ -1543,7 +1644,8 @@ switch ($method) {
             . 'und lies eine Seite mit get_page, bevor du sie mit update_page änderst — '
             . 'update_page ersetzt den Inhalt vollständig. list_images und get_image '
             . 'funktionieren; upload_image ist aktuell deaktiviert (verweise auf das '
-            . 'Admin-Backend), delete_image nur nach Rückfrage beim Nutzer — es gibt kein '
+            . 'Admin-Backend), SVG-Grafiken speicherst du mit create_svg und bindest sie mit der '
+            . 'zurückgegebenen Markdown-Zeile ein, delete_image nur nach Rückfrage beim Nutzer — es gibt kein '
             . 'Backup. create_landingpage/update_landingpage legen eigenständige Seiten mit '
             . 'rohem HTML statt Markdown an (Verkaufs-/Kampagnenseiten) — kein Ersatz für '
             . 'create_page/update_page, sondern ein eigenes Werkzeug für einen anderen Zweck. '
@@ -1605,6 +1707,7 @@ switch ($method) {
             case 'list_images':   mcp_tool_list_images($args);
             case 'get_image':     mcp_tool_get_image($args);
             case 'upload_image':  mcp_tool_upload_image($args);
+            case 'create_svg':    mcp_tool_create_svg($args);
             case 'delete_image':  mcp_tool_delete_image($args);
             case 'get_styles':        mcp_tool_get_styles($args);
             case 'update_styles':     mcp_tool_update_styles($args);

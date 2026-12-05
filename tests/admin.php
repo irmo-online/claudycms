@@ -125,6 +125,7 @@ function build_webroot(string $repo_root, string $tmp_root, string $password, in
     copy($repo_root . '/lib/security.php', $tmp_root . '/lib/security.php');
     copy($repo_root . '/lib/content.php', $tmp_root . '/lib/content.php');
     copy($repo_root . '/lib/media.php', $tmp_root . '/lib/media.php');
+    copy($repo_root . '/lib/svg.php', $tmp_root . '/lib/svg.php');
     copy($repo_root . '/lib/styles.php', $tmp_root . '/lib/styles.php');
     // Nutzerverwaltung — admin.php bindet lib/users.php seither
     // zwingend ein und migriert beim ersten Request nach users.json.
@@ -2566,6 +2567,30 @@ $r = upload_file('/admin.php?action=images', [
 ], ['image' => ['name' => 'kein-bild.png', 'type' => 'image/png', 'data' => 'nur Text']]);
 ok(!str_contains($r['body'], 'Bild hochgeladen'), 'upload_image weist eine Datei ohne Bildinhalt ab');
 ok(!is_file($tmp_root . '/assets/images/kein-bild.png'), 'abgewiesene Datei wird nicht gespeichert');
+
+$svg_post = ['csrf_token' => $handler_csrf, 'upload_image' => '1'];
+$svg_good = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><!-- Editor --><rect width="10" height="10"/></svg>';
+$r = upload_file('/admin.php?action=images', $svg_post, ['image' => ['name' => 'grafik.svg', 'type' => 'image/svg+xml', 'data' => $svg_good]]);
+ok(str_contains($r['body'], 'Bild hochgeladen: grafik.svg'), 'SVG-Upload meldet Erfolg');
+ok(str_contains($r['body'], 'data-copy-path="assets/images/grafik.svg"'), 'SVG erscheint in der Medienübersicht');
+ok(!str_contains((string) file_get_contents($tmp_root . '/assets/images/grafik.svg'), 'Editor'), 'gespeichert ist die bereinigte Fassung');
+
+$r = upload_file('/admin.php?action=images', $svg_post, ['image' => ['name' => 'grafik.svg', 'type' => 'image/svg+xml', 'data' => $svg_good]]);
+ok(str_contains($r['body'], 'Bild hochgeladen: grafik-1.svg'), 'gleicher Name überschreibt nicht');
+
+$r = upload_file('/admin.php?action=images', $svg_post, ['image' => ['name' => 'boese.svg', 'type' => 'image/svg+xml',
+    'data' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" onload="alert(1)"/>']]);
+ok(str_contains($r['body'], 'onload') && !is_file($tmp_root . '/assets/images/boese.svg'), 'SVG mit Skript-Attribut wird mit Meldung abgelehnt');
+
+$r = upload_file('/admin.php', ['csrf_token' => $handler_csrf, 'upload_logo' => '1'],
+    ['logo' => ['name' => 'logo.svg', 'type' => 'image/svg+xml', 'data' => $svg_good]]);
+ok(!is_file($tmp_root . '/assets/branding/logo.svg'), 'als Logo bleibt SVG ausgeschlossen');
+
+put($tmp_root . '/content/svg-kopfbild.md', "---\ntitle: SVG\nslug: svg-kopfbild\nheaderImage: assets/images/grafik.svg\n---\n\n![Alt](/assets/images/grafik.svg)\n");
+$r = request('GET', '/index.php?slug=svg-kopfbild');
+ok(str_contains($r['body'], '<img src="/assets/images/grafik.svg" alt="Alt"'), 'SVG wird im Artikel als Bild ausgegeben');
+ok(!str_contains($r['body'], 'property="og:image"'), 'ein SVG-Kopfbild wird nicht zum og:image');
+@unlink($tmp_root . '/content/svg-kopfbild.md');
 
 $r = request('POST', '/admin.php', [
     'csrf_token'    => $handler_csrf,

@@ -22,13 +22,13 @@ Für Portfolio-Seiten, kleine Unternehmens- und Freelancer-Websites und alle Pro
 - **Kontaktformular** mit SMTP-Versand (PHPMailer).
 - **Eigene Schriften:** Im Admin die ZIP von Google Fonts oder einzelne `.woff2`- und `.ttf`-Dateien hochladen und für Überschriften, Fließtext und Seitenname auswählen.
 - **Datenschutz:** selbst gehostete Schriftarten, kein externes Tracking.
-- **KI-Anbindung (MCP).** Über `mcp.php` kann ein MCP-fähiger Client wie Claude Seiten, Kategorien, Bilder, Design und Redirects pflegen. Der Zugang läuft über einen personengebundenen Connector-Token. Änderungen der KI landen standardmäßig als Entwurf, die Vorversion wird unter `content/.history/` gesichert, Schreibzugriffe sind ratenbegrenzt.
+- **KI-Anbindung (MCP).** Über `mcp.php` kann ein MCP-fähiger Client wie Claude Seiten, Kategorien, Bilder, Design und Redirects pflegen. SVG-Grafiken aus dem Chat speichert er als Datei und bindet sie in Artikel ein. Der Zugang läuft über einen personengebundenen Connector-Token. Änderungen der KI landen standardmäßig als Entwurf, die Vorversion wird unter `content/.history/` gesichert, Schreibzugriffe sind ratenbegrenzt.
 - **REST-API** unter `api.php` für externe Clients (Bearer-Token).
 - **Erweiterungen:** Eigener Code kann sich über `extensions/<name>/bootstrap.php` an zwei Haken (`before_routing`, `page_content`) einhängen.
 
 ## Sicherheit
 
-Passwort-Hashing mit bcrypt, CSRF-Schutz auf allen Formularen, Schutz vor Session Fixation, Brute-Force-Schutz (je Sitzung, IP und Konto), Path-Traversal-Schutz, Dateiendungs-Whitelist, Bildprüfung über den tatsächlichen Dateiinhalt und ein Admin-Bereich ohne `'unsafe-inline'` in der Content-Security-Policy. Schwachstellen bitte wie in [SECURITY.md](SECURITY.md) beschrieben melden.
+Passwort-Hashing mit bcrypt, CSRF-Schutz auf allen Formularen, Schutz vor Session Fixation, Brute-Force-Schutz (je Sitzung, IP und Konto), Path-Traversal-Schutz, Dateiendungs-Whitelist, Bildprüfung über den tatsächlichen Dateiinhalt, Positivliste für SVG und ein Admin-Bereich ohne `'unsafe-inline'` in der Content-Security-Policy. Schwachstellen bitte wie in [SECURITY.md](SECURITY.md) beschrieben melden.
 
 ## Installation
 

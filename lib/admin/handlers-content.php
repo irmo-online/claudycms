@@ -280,7 +280,8 @@ function handle_landingpage_preview(): never {
 // Funktionen, die auch die MCP-Tools nutzen. Der vom Browser gesendete und
 // frei fälschbare $_FILES['type'] wird nicht geprüft, cms_validate_image_upload()
 // prüft stattdessen den von getimagesize() erkannten echten Typ gegen die
-// Whitelist (siehe lib/media.php).
+// Whitelist (siehe lib/media.php). SVG wird bereinigt gespeichert, nicht so
+// wie hochgeladen.
 function handle_upload_image(): HandlerResult {
     $error = guard('images');
     if ($error !== null) {
@@ -295,12 +296,12 @@ function handle_upload_image(): HandlerResult {
         return HandlerResult::failure('Fehler beim Upload. Bitte versuche es erneut.');
     }
 
-    $validation = cms_validate_image_upload($file['name'], $binary_data);
-    if (!$validation['ok']) {
-        return HandlerResult::failure($validation['error']);
+    $image = cms_prepare_content_image($file['name'], $binary_data);
+    if (!$image['ok']) {
+        return HandlerResult::failure($image['error']);
     }
     $target_name = cms_sanitize_image_filename($file['name']);
-    $stored_name = cms_store_image($target_name, $binary_data);
+    $stored_name = cms_store_image($target_name, $image['data']);
     return $stored_name === ''
         ? HandlerResult::failure('Fehler beim Speichern des Bildes.')
         : HandlerResult::success('Bild hochgeladen: ' . $stored_name);
