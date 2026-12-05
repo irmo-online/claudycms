@@ -597,6 +597,15 @@ foreach (['seo', 'seo, wordpress', 'ueber-seo, wordpress, a-b'] as $cat_value) {
     }
 }
 
+group('Markdown-Fassung: Slug, Canonical und Adresse');
+
+is_same(cms_page_slug('work/alpha.md', []), 'work/alpha', 'Slug ohne Frontmatter kommt aus Ordner und Dateiname');
+is_same(cms_page_slug('alpha.md', ['slug' => 'eigen']), 'eigen', 'Slug aus dem Frontmatter hat Vorrang');
+is_same(cms_page_canonical_url([], 'work/alpha', 'https://x.test'), 'https://x.test/work/alpha', 'Canonical aus Domain und Slug');
+is_same(cms_page_canonical_url(['canonical' => 'https://y.test/z'], 'a', 'https://x.test'), 'https://y.test/z', 'Canonical aus dem Frontmatter hat Vorrang');
+is_same(cms_raw_markdown_url('work/über uns.md', 'https://x.test'), 'https://x.test/content/work/%C3%BCber%20uns.md', 'Adresse kodiert jedes Segment, Schrägstriche bleiben');
+is_same(cms_canonical_link_header("https://x.test/a>\r\nX: y"), '<https://x.test/aX:y>; rel="canonical"', 'Header-Wert ohne spitze Klammern und Steuerzeichen');
+
 // ─── Ergebnis ────────────────────────────────────────────────────────────────
 
 echo "\n";

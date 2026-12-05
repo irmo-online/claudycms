@@ -48,6 +48,20 @@ if (!defined('CMS_ENTRY')) {
                 </div>
 
                 <div class="form-group">
+                    <label>
+                        <input type="checkbox" name="redirect_www_variant" value="1"
+                               <?= !empty($cfg['redirect_www_variant']) ? 'checked' : '' ?>>
+                        Andere Schreibweise weiterleiten (mit oder ohne www)
+                    </label>
+                    <div class="settings-hint">
+                        Aufrufe über die andere Schreibweise der Domain leiten dauerhaft (301) auf die oben
+                        eingetragene weiter. Ob mit oder ohne www gilt, bestimmt das Feld „Domain“.
+                        Wirkt nur, wenn beide Schreibweisen beim Hoster auf diese Website zeigen und ein
+                        SSL-Zertifikat haben.
+                    </div>
+                </div>
+
+                <div class="form-group">
                     <label for="default_slug">Standard-Startseite (Slug)</label>
                     <input type="text" id="default_slug" name="default_slug"
                            value="<?= e($cfg['default_slug']) ?>"

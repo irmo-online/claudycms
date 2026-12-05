@@ -43,6 +43,8 @@ function handle_save_website_settings(): HandlerResult {
             $cfg['site_domain'] = $site_domain;
         }
 
+        $cfg['redirect_www_variant'] = post_bool('redirect_www_variant');
+
         $default_slug = preg_replace('/[^a-z0-9_\/-]/i', '', trim(post_str('default_slug', 'about')));
         $cfg['default_slug'] = $default_slug !== '' ? $default_slug : 'about';
 
