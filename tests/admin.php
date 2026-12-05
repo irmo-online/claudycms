@@ -1896,6 +1896,7 @@ $r = upload_file('/admin.php', ['csrf_token' => $avatar_csrf, 'upload_avatar' =>
     ['avatar' => ['name' => 'neu.png', 'type' => 'image/png', 'data' => $png_bytes]]);
 $avatar_second = (string) (find_test_user($tmp_root, 'neue-adresse@example.test')['avatar'] ?? '');
 ok($avatar_second !== '' && $avatar_second !== $avatar_first, 'ein neues Bild bekommt einen neuen Namen');
+clearstatcache(); // der Testprozess hat die Datei vorher selbst geprüft
 ok(!is_file($tmp_root . '/assets/avatars/' . $avatar_first), 'das alte Bild ist gelöscht');
 
 foreach ([
@@ -1909,10 +1910,12 @@ foreach ([
     ok(!str_contains($r['body'], 'Profilbild gespeichert') && str_contains($r['body'], $bad_message), $bad_what . ' wird mit passender Meldung abgelehnt');
 }
 is_same((string) (find_test_user($tmp_root, 'neue-adresse@example.test')['avatar'] ?? ''), $avatar_second, 'nach den Ablehnungen gilt weiter das vorige Bild');
+clearstatcache();
 is_same(count(glob($tmp_root . '/assets/avatars/*.*')), 1, 'abgelehnte Uploads hinterlassen keine Datei');
 
 $r = request('POST', '/admin.php', ['csrf_token' => $avatar_csrf, 'delete_avatar' => '1']);
 ok(str_contains($r['body'], 'Profilbild entfernt'), 'Entfernen meldet Erfolg');
+clearstatcache();
 ok(!is_file($tmp_root . '/assets/avatars/' . $avatar_second), 'die Datei ist weg');
 is_same((string) (find_test_user($tmp_root, 'neue-adresse@example.test')['avatar'] ?? 'fehlt'), '', 'users.json hat kein Bild mehr');
 
@@ -2002,6 +2005,7 @@ $r = request('POST', '/admin.php', [
     'delete_user' => '1',
 ]);
 ok(str_contains($r['body'], 'Nutzer gelöscht'), 'Benutzer gelöscht');
+clearstatcache();
 ok(!is_file($tmp_root . '/assets/avatars/' . $avatar_orphan), 'sein Profilbild ist mit gelöscht');
 
 group('Landingpage speichern: Whitelist-Fix in $frontmatter_keys');
