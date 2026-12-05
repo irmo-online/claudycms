@@ -306,10 +306,10 @@ $cookie   = '';   // PHPSESSID=…; wird aus Set-Cookie mitgeführt
  * @param bool $with_cookie false = ohne Session, für die Zugriffsschutz-Prüfung
  * @return array{status:int, body:string}
  */
-function request(string $method, string $path, ?array $form = null, bool $with_cookie = true): array {
+function request(string $method, string $path, ?array $form = null, bool $with_cookie = true, array $extra_headers = []): array {
     global $base_url, $cookie;
 
-    $headers = [];
+    $headers = $extra_headers;
     if ($with_cookie && $cookie !== '') {
         $headers[] = 'Cookie: ' . $cookie;
     }
@@ -561,6 +561,7 @@ define('CMS_ENTRY', true);
 define('CMS_USERS_FILE', $tmp_root . '/config/users.json');
 require_once $tmp_root . '/lib/enums.php';
 require_once $tmp_root . '/lib/users.php';
+require_once $tmp_root . '/lib/config.php';
 
 // Rollen-Rechte-Tabelle (Role in lib/enums.php) direkt, ohne HTTP-Umweg.
 ok(cms_role_can('admin', 'users') && cms_role_can('admin', 'redirects'), 'admin hat users und redirects');
@@ -570,6 +571,16 @@ is_same(cms_known_roles(), ['admin', 'content_creator'], 'cms_known_roles() lief
 is_same(ContentType::fromMeta([])->value, 'markdown', 'Seite ohne contentType gilt als Markdown');
 is_same(ContentType::fromMeta(['contentType' => ''])->value, 'markdown', 'leerer contentType gilt als Markdown');
 is_same(ContentType::fromMeta(['contentType' => 'html']), ContentType::Html, 'contentType html wird erkannt');
+
+// Weiterleitung zwischen www und ohne www: reine Regel, ohne HTTP.
+is_same(cms_www_redirect_target('example.test', 'https://www.example.test', '/a?b=1'), 'https://www.example.test/a?b=1', 'ohne www leitet auf www, Pfad und Query bleiben');
+is_same(cms_www_redirect_target('WWW.Example.test:8080', 'https://example.test', '/'), 'https://example.test/', 'mit www leitet auf ohne www, Groß/Klein und Port egal');
+is_same(cms_www_redirect_target('www.example.test', 'https://www.example.test', '/'), null, 'eingetragene Schreibweise wird nicht umgeleitet');
+is_same(cms_www_redirect_target('evil.test', 'https://www.example.test', '/'), null, 'fremder Host wird nicht umgeleitet');
+is_same(cms_www_redirect_target('test.example.test', 'https://example.test', '/'), null, 'Subdomain wird nicht umgeleitet');
+is_same(cms_www_redirect_target('www.www.example.test', 'https://example.test', '/'), null, 'doppeltes www wird nicht umgeleitet');
+is_same(cms_www_redirect_target('example.test', '', '/'), null, 'ohne eingetragene Domain keine Umleitung');
+is_same(cms_www_redirect_target('example.test', 'https://www.example.test', 'kaputt'), 'https://www.example.test/', 'Pfad ohne führenden Slash wird zur Startseite');
 
 $dummy_info = password_get_info(cms_dummy_password_hash());
 is_same($dummy_info['algoName'], 'bcrypt', 'Dummy-Hash ist ein gültiger bcrypt-Hash (richtige Länge)');
@@ -2494,6 +2505,29 @@ $r = request('POST', '/admin.php', [
 ]);
 ok(str_contains($r['body'], 'Website-Einstellungen gespeichert'), 'save_website_settings meldet Erfolg');
 ok(str_contains((string) file_get_contents($tmp_root . '/config/config.php'), "'Handler-Testseite'"), 'neuer Seitentitel steht in config.php');
+ok(str_contains((string) file_get_contents($tmp_root . '/config/config.php'), "'redirect_www_variant' => false"), 'ohne Haken bleibt die www-Weiterleitung aus');
+
+$r = request('GET', '/index.php?slug=home', null, false, ['Host: example.test']);
+is_same($r['status'], 200, 'Weiterleitung aus: Aufruf ohne www bleibt stehen');
+
+$r = request('POST', '/admin.php', [
+    'csrf_token'            => $handler_csrf,
+    'site_title'            => 'Handler-Testseite',
+    'site_domain'           => 'https://www.example.test',
+    'default_slug'          => 'home',
+    'redirect_www_variant'  => '1',
+    'save_website_settings' => '1',
+]);
+ok(str_contains((string) file_get_contents($tmp_root . '/config/config.php'), "'redirect_www_variant' => true"), 'Haken schaltet die www-Weiterleitung ein');
+ok(str_contains(request('GET', '/admin.php?action=site')['body'], 'name="redirect_www_variant" value="1"' . "\n" . '                               checked'), 'Haken ist nach dem Speichern gesetzt');
+
+$r = request('GET', '/index.php?slug=home&x=1', null, false, ['Host: example.test']);
+is_same($r['status'], 301, 'Weiterleitung an: Aufruf ohne www liefert 301');
+is_same($r['location'], 'https://www.example.test/index.php?slug=home&x=1', 'Ziel ist die eingetragene Domain mit Pfad und Query');
+is_same(request('GET', '/index.php?slug=home', null, false, ['Host: www.example.test'])['status'], 200, 'eingetragene Schreibweise wird nicht umgeleitet');
+is_same(request('GET', '/index.php?slug=home', null, false, ['Host: andere.test'])['status'], 200, 'fremder Host wird nicht umgeleitet');
+is_same(request('POST', '/index.php?slug=home', ['x' => '1'], false, ['Host: example.test'])['status'], 200, 'POST wird nicht umgeleitet');
+is_same(request('GET', '/admin.php', null, true, ['Host: example.test'])['status'], 200, 'der Admin wird nicht umgeleitet');
 
 $r = request('POST', '/admin.php', [
     'csrf_token'            => $handler_csrf,

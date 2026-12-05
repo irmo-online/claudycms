@@ -71,6 +71,7 @@ const CMS_CONFIG_DEFAULTS = [
     'login_lockout_time' => 900,
     'categories'         => [],
     'categories_show_on_page' => false,
+    'redirect_www_variant'    => false,
 ];
 
 /**
@@ -173,4 +174,28 @@ function cms_site_domain(array $config): string {
         return rtrim(preg_replace('#^https?://#i', '', $domain), '/');
     }
     return preg_replace('/[^a-zA-Z0-9.\-:]/', '', $_SERVER['HTTP_HOST'] ?? 'localhost');
+}
+
+// ─── Weiterleitung zwischen www und ohne www ─────────────────────────────────
+
+/**
+ * Ziel der Weiterleitung, wenn der Aufruf über die andere Schreibweise der
+ * eingetragenen Domain kommt (mit statt ohne www oder umgekehrt), sonst null.
+ *
+ * Umgeleitet wird nur zwischen genau diesen beiden Hosts. Jeder andere Host
+ * (Subdomain, IP, localhost) bleibt unberührt, sonst ließe sich die Funktion
+ * als offene Weiterleitung missbrauchen oder würde Testinstallationen
+ * wegschicken. Ports zählen beim Vergleich nicht mit.
+ */
+function cms_www_redirect_target(string $request_host, string $site_domain, string $request_uri): ?string {
+    $domain_host = strtolower((string)parse_url($site_domain, PHP_URL_HOST));
+    $host = strtolower((string)preg_replace('/:\d+$/', '', trim($request_host)));
+    if ($domain_host === '' || $host === '' || $host === $domain_host) {
+        return null;
+    }
+    if ($host !== 'www.' . $domain_host && 'www.' . $host !== $domain_host) {
+        return null;
+    }
+    $path = ($request_uri !== '' && $request_uri[0] === '/') ? $request_uri : '/';
+    return rtrim($site_domain, '/') . $path;
 }
