@@ -57,6 +57,8 @@ Mit diesem Weg ließe sich PHP-Code auf den Server bringen. Deshalb ist er aus, 
 
 Die Zeile lässt sich nur per FTP setzen, nicht im Admin und nicht über die KI-Anbindung. Ein übernommener Admin-Zugang allein reicht also nicht. Zum Einspielen ist außerdem das aktuelle Passwort nötig. Gebraucht wird die PHP-Erweiterung `zip`.
 
+**Hinweis auf neue Versionen:** Höchstens einmal am Tag fragt das CMS beim Aufruf des Admins bei der GitHub-API nach dem neuesten Release. Ist es neuer als die installierte Version, sehen Admins oben einen Hinweis mit Link zu den Änderungen, bei Sicherheitsupdates rot. Content Creator sehen nichts. Dabei erfährt GitHub die IP-Adresse des Servers und den Zeitpunkt der Anfrage, sonst nichts: keine Domain, keine Version, keine Daten über Inhalte oder Besucher. Heruntergeladen wird nichts. Ist GitHub nicht erreichbar, gibt es keinen Hinweis, und der nächste Versuch kommt nach einer Stunde. Abschalten lässt sich die Prüfung unter „Einstellungen“ → „Update-Prüfung“. Sie braucht `allow_url_fopen` und die PHP-Erweiterung `openssl`, fehlt eines davon, bleibt der Hinweis einfach aus.
+
 ## Eigene Schriften
 
 Unter „Website & SEO“ → „Schriften“ (nur Admin):
@@ -93,6 +95,7 @@ ClaudyCMS/
 │   ├── media.php, styles.php, redirects.php, categories.php, branding.php
 │   ├── fonts.php, font-zip.php   Eigene Schriften und ZIP-Import
 │   ├── update.php     Update per ZIP-Upload im Admin
+│   ├── update-check.php   Hinweis auf neue Versionen
 │   ├── enums.php      Rollen, Status und weitere feste Wertebereiche
 │   ├── admin/         POST-Handler des Admin-Backends
 │   ├── views/         Templates (Admin und Anmeldung)

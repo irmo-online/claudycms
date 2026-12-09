@@ -170,4 +170,26 @@ if (!defined('CMS_ENTRY')) {
         </form>
     </div>
 
+    <div class="settings-section mt-section">
+        <h2>Update-Prüfung</h2>
+        <form method="post">
+            <?= csrf_field() ?>
+            <div class="form-group">
+                <label>
+                    <input type="checkbox" name="update_check_enabled" value="1"
+                           <?= cms_update_check_enabled($cfg) ? 'checked' : '' ?>>
+                    Auf neue Versionen prüfen
+                </label>
+                <div class="settings-hint">
+                    Höchstens einmal am Tag fragt das CMS bei GitHub nach, ob es eine neue Version gibt, und zeigt
+                    Admins dann einen Hinweis. Dabei sieht GitHub die IP-Adresse dieses Servers. Daten über die
+                    Website, ihre Inhalte oder Besucher werden nicht übertragen, und es wird nichts heruntergeladen.
+                </div>
+            </div>
+            <div class="settings-actions">
+                <button type="submit" name="save_update_check_settings" class="btn btn-primary btn-sm">Speichern</button>
+            </div>
+        </form>
+    </div>
+
     <?php require __DIR__ . '/categories.php'; ?>

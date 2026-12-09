@@ -12,6 +12,7 @@ Lege ein Issue an und nutze die Vorlagen. Bei Fehlern helfen PHP-Version, Webser
 2. Lass vor dem Einreichen alle Tests laufen: `for t in tests/*.php; do php "$t" || exit 1; done`. Neue Logik bekommt einen Test, ein behobener Fehler einen Test, der ihn belegt.
 3. Prüfe jede geänderte Datei mit `php -l`.
 4. Beschreibe im Pull Request, was sich ändert und warum.
+5. Schließt ein Pull Request eine Sicherheitslücke, steht im Titel `[Sicherheit]`. Die Release-Notizen entstehen aus den PR-Titeln, und an diesem Marker erkennt das CMS ein Sicherheitsupdate und hebt den Update-Hinweis im Admin rot hervor. Bei einem Release lässt sich der Marker auch nachträglich in Titel oder Notizen auf GitHub ergänzen.
 
 ## Leitplanken
 

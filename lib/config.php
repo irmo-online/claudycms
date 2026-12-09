@@ -74,6 +74,8 @@ const CMS_CONFIG_DEFAULTS = [
     'redirect_www_variant'    => false,
     // Nur per FTP in config/config.php zu setzen, siehe lib/update.php.
     'update_upload_enabled'   => false,
+    // Täglicher Abgleich mit dem neuesten Release, siehe lib/update-check.php.
+    'update_check_enabled'    => true,
 ];
 
 /**

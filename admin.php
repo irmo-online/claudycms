@@ -78,6 +78,9 @@ require_once __DIR__ . '/lib/font-zip.php';
 
 // Update per ZIP-Upload, nur mit Schalter in config/config.php.
 require_once __DIR__ . '/lib/update.php';
+// Hinweis auf neue Versionen. Braucht cms_update_installed_version() aus
+// lib/update.php und cms_role_can() aus lib/users.php.
+require_once __DIR__ . '/lib/update-check.php';
 
 // post_*(), guard(), cfg_update() — Helfer für die POST-Handler unten.
 require_once __DIR__ . '/lib/admin/helpers.php';
@@ -287,6 +290,7 @@ $post_handlers = [
     'save_security_settings' => handle_save_security_settings(...),
     'save_contact_settings'  => handle_save_contact_settings(...),
     'save_ai_settings'       => handle_save_ai_settings(...),
+    'save_update_check_settings' => handle_save_update_check_settings(...),
     'restore_history'        => handle_restore_history(...),
     // Logo & Favicon
     'upload_logo'            => handle_upload_logo(...),

@@ -115,6 +115,32 @@ function put(string $path, string $contents): void {
  * Symlinks auf, die Dateien würden sonst content/ und config/ des echten Repos
  * benutzen — ein Test würde in den Live-Inhalten schreiben.
  */
+/** Ändert einzelne Schlüssel in config/config.php des Test-Webroots. */
+function patch_test_config(string $tmp_root, array $changes): void {
+    $cfg = (static fn (string $file): array => require $file)($tmp_root . '/config/config.php');
+    put($tmp_root . '/config/config.php', "<?php\nreturn " . var_export(array_merge($cfg, $changes), true) . ";\n");
+}
+
+/**
+ * Bereitet einen Update-Hinweis vor: installierte Version 1.1.0 und ein
+ * frischer Zwischenspeicher mit Version 1.2.0. Weil der Speicher noch einen
+ * Tag gilt, fragt der Admin nicht bei GitHub nach. Liefert den Inhalt des
+ * Speichers, damit ein Test prüfen kann, dass er unverändert blieb.
+ */
+function seed_update_notice(string $tmp_root, bool $security = false): string {
+    put($tmp_root . '/VERSION', "1.1.0\n");
+    $cache = (string)json_encode([
+        'next_check_at' => time() + 86400,
+        'latest'        => [
+            'version'  => '1.2.0',
+            'url'      => 'https://github.com/irmo-online/claudycms/releases/tag/v1.2.0',
+            'security' => $security,
+        ],
+    ], JSON_UNESCAPED_SLASHES);
+    put($tmp_root . '/config/update-check.json', $cache);
+    return $cache;
+}
+
 function build_webroot(string $repo_root, string $tmp_root, string $password, int $dead_smtp_port): void {
     cleanup($tmp_root);
     mkdir($tmp_root . '/lib', 0777, true);
@@ -148,6 +174,8 @@ function build_webroot(string $repo_root, string $tmp_root, string $password, in
     copy($repo_root . '/lib/avatars.php', $tmp_root . '/lib/avatars.php');
     // Update per ZIP — admin.php bindet lib/update.php zwingend ein.
     copy($repo_root . '/lib/update.php', $tmp_root . '/lib/update.php');
+    // Hinweis auf neue Versionen — ebenfalls fest in admin.php eingebunden.
+    copy($repo_root . '/lib/update-check.php', $tmp_root . '/lib/update-check.php');
     // Kategorienliste — admin.php bindet lib/categories.php zwingend ein.
     copy($repo_root . '/lib/categories.php', $tmp_root . '/lib/categories.php');
     // Eigene Schriften — admin.php bindet lib/fonts.php zwingend ein.
@@ -204,6 +232,10 @@ function build_webroot(string $repo_root, string $tmp_root, string $password, in
         'contact_enabled'     => false,
         'ai_connector_token'      => '',
         'ai_publish_immediately'  => false,
+        // Kein Testlauf soll bei GitHub anfragen. Die Gruppen zum Update-Hinweis
+        // schalten die Prüfung gezielt ein und legen einen frischen
+        // Zwischenspeicher an, sodass auch dann keine Anfrage rausgeht.
+        'update_check_enabled'    => false,
         // Absichtlich unerreichbar (kein Listener) — siehe Dateikopf.
         'smtp_host'            => '127.0.0.1',
         'smtp_port'            => $dead_smtp_port,
@@ -2025,6 +2057,17 @@ $r = request('POST', '/admin.php', [
 ok(str_contains($r['body'], 'Bild gelöscht'), 'Content Creator kann ein Bild löschen');
 ok(!is_file($tmp_root . '/assets/images/cc-bild.png'), 'Bilddatei ist wirklich weg');
 
+// Hinweis auf neue Versionen: Content Creator sehen ihn nie, auch wenn die
+// Prüfung an ist und eine neuere Version bekannt ist.
+patch_test_config($tmp_root, ['update_check_enabled' => true]);
+$cc_update_cache = seed_update_notice($tmp_root, true);
+$cc_dashboard = request('GET', '/admin.php')['body'];
+ok(!str_contains($cc_dashboard, 'update-notice') && !str_contains($cc_dashboard, '1.2.0'), 'Content Creator sieht keinen Update-Hinweis');
+is_same((string)file_get_contents($tmp_root . '/config/update-check.json'), $cc_update_cache, 'Zwischenspeicher bleibt unangetastet');
+patch_test_config($tmp_root, ['update_check_enabled' => false]);
+@unlink($tmp_root . '/VERSION');
+@unlink($tmp_root . '/config/update-check.json');
+
 $cookie = $profile_admin_cookie; // zurück zur Admin-Session für die restlichen Tests
 
 group('Benutzer löschen räumt das Profilbild auf');
@@ -2547,6 +2590,57 @@ $r = request('POST', '/admin.php', array_merge($seo_base, [
     'search_console_verification' => 'abcDEF123-_.=456',
 ]));
 ok(str_contains($r['body'], 'SEO-Einstellungen gespeichert'), 'Search-Console-Code wieder auf den Testwert zurückgesetzt');
+
+group('Hinweis auf neue Versionen');
+
+$update_check_cache = seed_update_notice($tmp_root);
+$dash = request('GET', '/admin.php')['body'];
+ok(!str_contains($dash, 'update-notice'), 'Prüfung aus: kein Hinweis, obwohl eine neuere Version bekannt ist');
+$settings_page = request('GET', '/admin.php?action=settings')['body'];
+ok(str_contains($settings_page, 'name="update_check_enabled"') && !preg_match('/name="update_check_enabled" value="1"\s+checked/', $settings_page), 'Schalter steht in den Einstellungen und ist aus');
+
+$r = request('POST', '/admin.php?action=settings', [
+    'csrf_token'                 => csrf_from($settings_page),
+    'update_check_enabled'       => '1',
+    'save_update_check_settings' => '1',
+]);
+ok(str_contains($r['body'], 'Update-Prüfung gespeichert'), 'Schalter lässt sich einschalten');
+ok(preg_match('/name="update_check_enabled" value="1"\s+checked/', $r['body']) === 1, 'Schalter wird danach als an angezeigt');
+is_same(((static fn (string $f): array => require $f)($tmp_root . '/config/config.php'))['update_check_enabled'] ?? null, true, 'Wert steht in config.php');
+
+$dash = request('GET', '/admin.php')['body'];
+ok(str_contains($dash, 'Version 1.2.0 ist verfügbar (installiert: 1.1.0)'), 'Admin sieht den Hinweis mit beiden Versionen');
+ok(str_contains($dash, 'class="msg update update-notice"'), 'normaler Hinweis ist nicht rot');
+ok(str_contains($dash, 'href="https://github.com/irmo-online/claudycms/releases/tag/v1.2.0"'), 'Hinweis verlinkt das Release');
+ok(str_contains($dash, 'href="https://github.com/irmo-online/claudycms#updates"'), 'Hinweis verlinkt die Update-Anleitung');
+ok(str_contains(request('GET', '/admin.php?action=images')['body'], 'update-notice'), 'Hinweis erscheint auf jeder Admin-Seite');
+ok(str_contains(request('GET', '/admin.php?action=update')['body'], 'Neueste Version: <strong>1.2.0</strong>'), 'Seite "Update" nennt die neueste Version');
+is_same((string)file_get_contents($tmp_root . '/config/update-check.json'), $update_check_cache, 'frischer Zwischenspeicher: keine Anfrage an GitHub');
+
+seed_update_notice($tmp_root, true);
+$dash = request('GET', '/admin.php')['body'];
+ok(str_contains($dash, 'class="msg error update-notice"') && str_contains($dash, 'Sicherheitsupdate'), 'Sicherheitsupdate wird rot hervorgehoben');
+
+put($tmp_root . '/VERSION', "1.2.0\n");
+ok(!str_contains(request('GET', '/admin.php')['body'], 'update-notice'), 'aktuelle Version: kein Hinweis');
+put($tmp_root . '/VERSION', "1.1.0\n");
+
+$settings_page = request('GET', '/admin.php?action=settings')['body'];
+$r = request('POST', '/admin.php?action=settings', [
+    'csrf_token'                 => csrf_from($settings_page),
+    'save_update_check_settings' => '1',
+]);
+ok(str_contains($r['body'], 'Update-Prüfung gespeichert'), 'Schalter lässt sich ausschalten');
+is_same(((static fn (string $f): array => require $f)($tmp_root . '/config/config.php'))['update_check_enabled'] ?? null, false, 'Wert false steht in config.php');
+ok(!str_contains(request('GET', '/admin.php')['body'], 'update-notice'), 'nach dem Ausschalten kein Hinweis mehr');
+ok(!str_contains(request('GET', '/admin.php?action=update')['body'], 'Neueste Version'), 'und keine neueste Version auf der Seite "Update"');
+
+$r = request('POST', '/admin.php', ['update_check_enabled' => '1', 'save_update_check_settings' => '1']);
+ok(str_contains($r['body'], 'Ungültiges Sicherheits-Token'), 'ohne CSRF-Token wird nicht gespeichert');
+is_same(((static fn (string $f): array => require $f)($tmp_root . '/config/config.php'))['update_check_enabled'] ?? null, false, 'Wert bleibt aus');
+
+@unlink($tmp_root . '/VERSION');
+@unlink($tmp_root . '/config/update-check.json');
 
 group('Update per ZIP im Admin');
 
