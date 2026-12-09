@@ -84,6 +84,8 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
 .msg { padding: 0.75rem 1rem; border-radius: 4px; margin-bottom: 1.5rem; font-size: 0.9rem; }
 .msg.success { background: #d1e7dd; color: #0f5132; }
 .msg.error { background: #f8d7da; color: #842029; }
+.msg.update { background: #e7f1ff; color: #084298; }
+.update-notice a { color: inherit; font-weight: 600; }
 
 .file-list { background: var(--white); border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); overflow: hidden; }
 .file-list-header { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }

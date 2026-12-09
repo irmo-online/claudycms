@@ -109,6 +109,16 @@ function handle_save_security_settings(): HandlerResult {
     return HandlerResult::fromError($error, 'Sicherheits-Einstellungen gespeichert.', 'settings');
 }
 
+// Abgleich mit dem neuesten Release ein- oder ausschalten. Der
+// Zwischenspeicher bleibt liegen, beim Wiedereinschalten gilt er weiter.
+function handle_save_update_check_settings(): HandlerResult {
+    $error = guard('settings') ?? cfg_update(static function (array $cfg): array {
+        $cfg['update_check_enabled'] = post_bool('update_check_enabled');
+        return $cfg;
+    });
+    return HandlerResult::fromError($error, 'Update-Prüfung gespeichert.', 'settings');
+}
+
 function handle_save_contact_settings(): HandlerResult {
     $error = guard('settings') ?? cfg_update(static function (array $cfg): array|string {
         $contact_error = '';

@@ -65,6 +65,24 @@ if (!defined('CMS_ENTRY')) {
 <?php endif; ?>
 
 <?php
+    // Hinweis auf eine neue Version, nur für Admins. Fragt höchstens einmal
+    // am Tag bei GitHub nach, sonst kommt das Ergebnis aus dem Zwischenspeicher.
+    $update_notice = cms_update_notice(load_config(), dirname(__DIR__, 3), $admin_role);
+?>
+<?php if ($update_notice !== null): ?>
+    <div class="msg <?= $update_notice['security'] ? 'error' : 'update' ?> update-notice" role="status">
+        <?php if ($update_notice['security']): ?>
+            <strong>Sicherheitsupdate:</strong> Version <?= e($update_notice['version']) ?> behebt eine Sicherheitslücke
+            (installiert: <?= e($update_notice['installed']) ?>). Bitte bald aktualisieren.
+        <?php else: ?>
+            Version <?= e($update_notice['version']) ?> ist verfügbar (installiert: <?= e($update_notice['installed']) ?>).
+        <?php endif; ?>
+        <a href="<?= e($update_notice['url']) ?>" target="_blank" rel="noopener noreferrer">Änderungen ansehen</a>
+        · <a href="<?= e($update_notice['guide']) ?>" target="_blank" rel="noopener noreferrer">So aktualisierst du</a>
+    </div>
+<?php endif; ?>
+
+<?php
     // Reiter-Leiste mit Linie auf JEDER Admin-Seite, nicht mehr nur bei
     // "Website & SEO": verhindert einen Layout-Sprung beim Wechseln
     // zwischen den Seiten und macht jede

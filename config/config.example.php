@@ -60,6 +60,11 @@ return [
     // Die Vorversion wird in beiden Fällen unter content/.history/ gesichert.
     'ai_publish_immediately' => false,
 
+    // Höchstens einmal am Tag bei GitHub nach einer neuen Version fragen und
+    // Admins einen Hinweis zeigen. GitHub sieht dabei die IP-Adresse des
+    // Servers. Abschaltbar unter "Einstellungen".
+    'update_check_enabled' => true,
+
     // ── Kontaktformular & SMTP ────────────────────────────────────────────────
     'contact_enabled'     => false,    // Kontaktformular aktivieren (true/false)
     'contact_to_email'    => '',        // Empfänger-Adresse für Kontaktanfragen
