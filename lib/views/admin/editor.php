@@ -441,13 +441,19 @@ if (!defined('CMS_ENTRY')) {
             // Escape HTML first (security)
             html = html.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-            // Fenced code blocks
+            // Code herausnehmen und erst am Ende wieder einsetzen, wie in
+            // markdown_to_html() in index.php. Sonst würde Markdown darin
+            // umgewandelt. Im Text steht nach dem Escaping kein "<" mehr,
+            // die Platzhalter sind deshalb eindeutig.
+            var codeParts = [];
             html = html.replace(/```(\w*)\n([\s\S]*?)```/g, function(m, lang, code) {
-                return '<pre><code>' + code + '</code></pre>';
+                codeParts.push('<pre><code>' + code + '</code></pre>');
+                return '<pre ' + (codeParts.length - 1) + '></pre>';
             });
-
-            // Inline code
-            html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+            html = html.replace(/`([^`<]+)`/g, function(m, code) {
+                codeParts.push('<code>' + code + '</code>');
+                return '<code ' + (codeParts.length - 1) + '></code>';
+            });
 
             // Images — nur erlaubte URL-Schemata, sonst bleibt der Markdown-Text stehen
             html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, function(m, alt, src) {
@@ -474,11 +480,21 @@ if (!defined('CMS_ENTRY')) {
             html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
 
             // Unordered lists
-            html = html.replace(/^- (.+)$/gm, '<li>$1</li>');
-            html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
+            html = html.replace(/(?:^- .+\n?)+/gm, function(m) {
+                return '<ul>' + m.trim().replace(/^- (.+)$/gm, '<li>$1</li>') + '</ul>\n';
+            });
 
-            // Blockquotes
-            html = html.replace(/^&gt; (.+)$/gm, '<blockquote>$1</blockquote>');
+            // Ordered lists
+            html = html.replace(/(?:^\d+\. .+\n?)+/gm, function(m) {
+                return '<ol>' + m.trim().replace(/^\d+\. (.+)$/gm, '<li>$1</li>') + '</ol>\n';
+            });
+
+            // Blockquotes — eine Zeile nur mit ">" trennt Absätze im Zitat
+            html = html.replace(/(?:^&gt;(?: .*)?(?:\n|$(?![\s\S])))+/gm, function(m) {
+                var text = m.replace(/^&gt; ?/gm, '').trim();
+                if (text === '') return m;
+                return '\n\n<blockquote><p>' + text.replace(/\n\s*\n/g, '</p>\n<p>') + '</p></blockquote>\n\n';
+            });
 
             // Paragraphs
             html = html.replace(/\n\n(?!<)/g, '</p><p>');
@@ -487,7 +503,10 @@ if (!defined('CMS_ENTRY')) {
             html = html.replace(/(<\/[huo]l>|<\/pre>|<\/blockquote>|<hr>)\s*<\/p>/g, '$1');
             html = html.replace(/<p>\s*<\/p>/g, '');
 
-            return html;
+            // Code wieder einsetzen
+            return html.replace(/<(pre|code) (\d+)><\/\1>/g, function(m, tag, i) {
+                return codeParts[Number(i)];
+            });
         }
     })();
     </script>

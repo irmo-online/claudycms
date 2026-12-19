@@ -167,6 +167,7 @@ textarea.editor-textarea { width: 100%; min-height: 400px; padding: 1rem; border
 .markdown-preview p { margin-bottom: 0.75rem; }
 .markdown-preview ul, .markdown-preview ol { margin: 0 0 0.75rem 1.5rem; }
 .markdown-preview blockquote { border-left: 3px solid var(--border); padding-left: 1rem; color: var(--text-light); margin: 0.75rem 0; }
+.markdown-preview blockquote p:last-child { margin-bottom: 0; }
 .markdown-preview code { font-family: var(--mono); font-size: 0.9em; background: #f5f5f5; padding: 0.15em 0.4em; border-radius: 3px; }
 .markdown-preview pre { background: #f5f5f5; padding: 1rem; border-radius: 4px; overflow-x: auto; margin: 0.75rem 0; }
 .markdown-preview pre code { background: none; padding: 0; }

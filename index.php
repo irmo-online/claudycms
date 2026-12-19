@@ -211,33 +211,24 @@ function markdown_to_html(string $md, bool $lazy_first_image = true): string {
     // Normalize line endings
     $html = str_replace("\r\n", "\n", $html);
 
-    // Step 1: Extract fenced code blocks before escaping (preserve raw content)
-    //
-    // L15: Der Platzhalter braucht einen zufaelligen Anteil pro Aufruf — sonst
-    // wuerde Fliesstext, der zufaellig "%%CODEBLOCK_0%%" enthaelt, in Schritt 3
-    // faelschlich durch einen Code-Block ersetzt (Inhaltsverfaelschung, keine
-    // Sicherheitsluecke). Der Token ist pro Seitenaufruf neu, also nicht
-    // vorhersehbar.
-    $code_blocks = [];
-    $placeholder_token = bin2hex(random_bytes(8));
-    $html = preg_replace_callback('/```(\w*)\n(.*?)```/s', function($m) use (&$code_blocks, $placeholder_token) {
-        $placeholder = '%%CODEBLOCK_' . $placeholder_token . '_' . count($code_blocks) . '%%';
-        $code = htmlspecialchars($m[2], ENT_QUOTES, 'UTF-8');
-        $lang = $m[1] ? ' class="language-' . htmlspecialchars($m[1]) . '"' : '';
-        $code_blocks[$placeholder] = "<pre><code{$lang}>{$code}</code></pre>";
-        return $placeholder;
-    }, $html);
-
-    // Step 2: Escape all remaining HTML to prevent injection
+    // Step 1: Escape all HTML to prevent injection
     $html = htmlspecialchars($html, ENT_QUOTES, 'UTF-8');
 
-    // Step 3: Restore code blocks
-    foreach ($code_blocks as $placeholder => $block) {
-        $html = str_replace(htmlspecialchars($placeholder, ENT_QUOTES, 'UTF-8'), $block, $html);
-    }
-
-    // Inline code
-    $html = preg_replace('/`([^`]+)`/', '<code>$1</code>', $html);
+    // Step 2: Code herausnehmen und erst ganz am Ende wieder einsetzen, sonst
+    // würden die Regeln unten auch darin Listen, Fettschrift usw. erzeugen.
+    // Die Platzhalter sind Tags. Im Text können sie nicht vorkommen, weil dort
+    // nach Schritt 1 kein "<" mehr steht. Inline-Code darf deshalb auch kein
+    // "<" enthalten, sonst verschluckte ein einzelner Backtick einen Codeblock.
+    $code_parts = [];
+    $html = preg_replace_callback('/```(\w*)\n(.*?)```/s', function($m) use (&$code_parts) {
+        $lang = $m[1] ? ' class="language-' . $m[1] . '"' : '';
+        $code_parts[] = "<pre><code{$lang}>{$m[2]}</code></pre>";
+        return '<pre ' . (count($code_parts) - 1) . '></pre>';
+    }, $html);
+    $html = preg_replace_callback('/`([^`<]+)`/', function($m) use (&$code_parts) {
+        $code_parts[] = "<code>{$m[1]}</code>";
+        return '<code ' . (count($code_parts) - 1) . '></code>';
+    }, $html);
 
     // Images ![alt](src) — unsichere Schemata bleiben unverändert als Text stehen,
     // damit auffällt, dass der Link nicht übernommen wurde. Lazy Loading: jedes
@@ -286,10 +277,13 @@ function markdown_to_html(string $md, bool $lazy_first_image = true): string {
         return "<ol>\n{$items}\n</ol>\n";
     }, $html);
 
-    // Blockquotes
-    $html = preg_replace_callback('/(?:^> .+\n?)+/m', function($m) {
-        $text = preg_replace('/^> /m', '', trim($m[0]));
-        return "<blockquote><p>{$text}</p></blockquote>\n";
+    // Blockquotes. Das ">" am Zeilenanfang ist nach Schritt 1 ein "&gt;". Eine
+    // Zeile nur mit ">" trennt Absätze innerhalb des Zitats.
+    $html = preg_replace_callback('/(?:^&gt;(?: .*)?(?:\n|\z))+/m', function($m) {
+        $text = trim(preg_replace('/^&gt; ?/m', '', $m[0]));
+        if ($text === '') return $m[0];
+        $text = preg_replace('/\n\s*\n/', "</p>\n<p>", $text);
+        return "\n\n<blockquote><p>{$text}</p></blockquote>\n\n";
     }, $html);
 
     // Paragraphs: wrap remaining text blocks
@@ -297,6 +291,9 @@ function markdown_to_html(string $md, bool $lazy_first_image = true): string {
 
     // Clean up extra newlines
     $html = preg_replace('/\n{3,}/', "\n\n", $html);
+
+    // Code wieder einsetzen
+    $html = preg_replace_callback('/<(pre|code) (\d+)><\/\1>/', fn($m) => $code_parts[(int)$m[2]], $html);
 
     return trim($html);
 }
