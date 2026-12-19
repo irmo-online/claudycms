@@ -12,6 +12,7 @@ if (!defined('CMS_ENTRY')) {
         $categories = cms_categories_load();
         $list_state = admin_page_list_state($categories);
         $all_rows   = admin_page_list_rows($categories);
+        $home_slug  = (string)(load_config()['default_slug'] ?? '');
         $rows       = admin_page_list_sort(
             admin_page_list_filter($all_rows, $list_state['category']),
             $list_state['sort'],
@@ -87,6 +88,9 @@ if (!defined('CMS_ENTRY')) {
                                 <?php if ($row['is_draft']): ?>
                                     <span class="badge badge-draft" title="Nicht öffentlich erreichbar">Entwurf</span>
                                 <?php endif; ?>
+                                <?php if ($row['public_slug'] === $home_slug): ?>
+                                    <span class="badge badge-home" title="Erscheint unter der Root-URL der Domain">Startseite</span>
+                                <?php endif; ?>
                                 <?php if ($row['is_landingpage']): ?>
                                     <span class="badge badge-landingpage" title="Rohes HTML statt Markdown">Landingpage</span>
                                 <?php endif; ?>
@@ -101,7 +105,9 @@ if (!defined('CMS_ENTRY')) {
                                 <?php endif; ?>
                             </div>
                             <div class="file-item-meta">
-                                <?php if ($row['slug'] !== ''): ?>
+                                <?php if ($row['public_slug'] === $home_slug): ?>
+                                    <a href="<?= e(cms_page_url($home_slug, SITE_URL, $home_slug)) ?>" target="_blank" class="link-muted">/</a>
+                                <?php elseif ($row['slug'] !== ''): ?>
                                     <a href="<?= e(SITE_URL) ?>/<?= e($row['slug']) ?>" target="_blank" class="link-muted">/<?= e($row['slug']) ?></a>
                                 <?php else: ?>
                                     <?= e($rel) ?>

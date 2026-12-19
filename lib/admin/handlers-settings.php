@@ -45,8 +45,17 @@ function handle_save_website_settings(): HandlerResult {
 
         $cfg['redirect_www_variant'] = post_bool('redirect_www_variant');
 
-        $default_slug = preg_replace('/[^a-z0-9_\/-]/i', '', trim(post_str('default_slug', 'about')));
-        $cfg['default_slug'] = $default_slug !== '' ? $default_slug : 'about';
+        // Nur Slugs vorhandener Seiten (auch Entwürfe), damit die Root-URL
+        // nicht versehentlich ins Leere zeigt. Der bisherige Wert bleibt
+        // erlaubt, auch wenn die Seite inzwischen fehlt: so blockiert eine
+        // gelöschte Startseite nicht das Speichern der übrigen Felder.
+        $default_slug = (string)preg_replace('/[^a-z0-9_\/-]/i', '', trim(post_str('default_slug')));
+        if ($default_slug === '' || $default_slug === '404'
+            || (!isset(cms_build_content_index()[$default_slug]) && $default_slug !== (string)($cfg['default_slug'] ?? ''))) {
+            $website_error = $website_error !== '' ? $website_error : 'Die gewählte Startseite gibt es nicht.';
+        } else {
+            $cfg['default_slug'] = $default_slug;
+        }
 
         return $website_error !== '' ? $website_error : $cfg;
     });

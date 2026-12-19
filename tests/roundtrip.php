@@ -606,6 +606,21 @@ is_same(cms_page_canonical_url(['canonical' => 'https://y.test/z'], 'a', 'https:
 is_same(cms_raw_markdown_url('work/über uns.md', 'https://x.test'), 'https://x.test/content/work/%C3%BCber%20uns.md', 'Adresse kodiert jedes Segment, Schrägstriche bleiben');
 is_same(cms_canonical_link_header("https://x.test/a>\r\nX: y"), '<https://x.test/aX:y>; rel="canonical"', 'Header-Wert ohne spitze Klammern und Steuerzeichen');
 
+group('Startseite: Adresse ist die Root-URL');
+
+is_same(cms_page_url('home', 'https://x.test', 'home'), 'https://x.test/', 'Startseite hat die Root-URL');
+is_same(cms_page_url('home', 'https://x.test/', 'home'), 'https://x.test/', 'abschliessender Slash der Domain wird nicht verdoppelt');
+is_same(cms_page_url('about', 'https://x.test', 'home'), 'https://x.test/about', 'andere Seiten behalten ihren Slug');
+is_same(cms_page_url('home', 'https://x.test'), 'https://x.test/home', 'ohne Startseiten-Slug keine Sonderbehandlung');
+is_same(cms_page_url('home/team', 'https://x.test', 'home'), 'https://x.test/home/team', 'Unterseite der Startseite behält ihren Pfad');
+is_same(cms_page_canonical_url([], 'home', 'https://x.test', 'home'), 'https://x.test/', 'Canonical der Startseite ist die Root-URL');
+is_same(cms_page_canonical_url(['canonical' => 'https://y.test/z'], 'home', 'https://x.test', 'home'), 'https://y.test/z', 'Canonical aus dem Frontmatter hat auch bei der Startseite Vorrang');
+
+$sitemap_home = cms_build_sitemap_xml($sm_index, 'https://example.test/', 'home');
+ok(str_contains($sitemap_home, '<loc>https://example.test/</loc>'), 'Sitemap führt die Startseite mit der Root-URL');
+ok(!str_contains($sitemap_home, '<loc>https://example.test/home</loc>'), 'Sitemap führt den Slug der Startseite nicht');
+ok(str_contains($sitemap_home, '<loc>https://example.test/ohne-robots-feld</loc>'), 'andere Seiten stehen unverändert in der Sitemap');
+
 // ─── Ergebnis ────────────────────────────────────────────────────────────────
 
 echo "\n";
