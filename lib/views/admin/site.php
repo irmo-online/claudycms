@@ -62,11 +62,15 @@ if (!defined('CMS_ENTRY')) {
                 </div>
 
                 <div class="form-group">
-                    <label for="default_slug">Standard-Startseite (Slug)</label>
-                    <input type="text" id="default_slug" name="default_slug"
-                           value="<?= e($cfg['default_slug']) ?>"
-                           placeholder="about">
-                    <div class="settings-hint">Slug der Seite, die bei Aufruf der Root-URL angezeigt wird.</div>
+                    <label for="default_slug">Startseite</label>
+                    <select id="default_slug" name="default_slug">
+                        <?= admin_home_page_options(cms_build_content_index(), (string)$cfg['default_slug']) ?>
+                    </select>
+                    <div class="settings-hint">
+                        Diese Seite erscheint unter der Root-URL der Domain. Ihr eigener Slug leitet
+                        dauerhaft (301) auf die Root-URL weiter, damit die Seite nur unter einer Adresse
+                        erreichbar ist.
+                    </div>
                 </div>
 
                 <div class="settings-actions">

@@ -379,15 +379,30 @@ function cms_page_slug(string $rel, array $meta): string {
 }
 
 /**
- * Kanonische Adresse einer Seite: das Frontmatter-Feld "canonical", sonst
- * Domain plus Slug. HTML-Seite und rohes Markdown nutzen dieselbe Regel,
- * damit beide auf dieselbe Adresse zeigen.
+ * Öffentliche Adresse einer Seite. Die Startseite hat nur die Root-URL, ihr
+ * Slug leitet per 301 dorthin weiter (index.php). Jeder Link auf die
+ * Startseite soll deshalb gleich auf "/" zeigen, nicht auf den Umweg.
+ *
+ * $home_slug leer = keine Sonderbehandlung (Aufrufer ohne Startseiten-Kontext).
  */
-function cms_page_canonical_url(array $meta, string $slug, string $site_url): string {
+function cms_page_url(string $slug, string $site_url, string $home_slug = ''): string {
+    $site_url = rtrim($site_url, '/');
+    if ($home_slug !== '' && $slug === $home_slug) {
+        return $site_url . '/';
+    }
+    return $site_url . '/' . $slug;
+}
+
+/**
+ * Kanonische Adresse einer Seite: das Frontmatter-Feld "canonical", sonst
+ * die öffentliche Adresse aus cms_page_url(). HTML-Seite und rohes Markdown
+ * nutzen dieselbe Regel, damit beide auf dieselbe Adresse zeigen.
+ */
+function cms_page_canonical_url(array $meta, string $slug, string $site_url, string $home_slug = ''): string {
     if (!empty($meta['canonical'])) {
         return (string)$meta['canonical'];
     }
-    return $site_url . '/' . $slug;
+    return cms_page_url($slug, $site_url, $home_slug);
 }
 
 /**
@@ -466,8 +481,9 @@ function cms_build_content_index(?string $dir = null, string $prefix = '', bool 
  * jedem Seitenaufruf frisch gebaut.
  *
  * $site_url ohne abschliessenden Slash, wie SITE_URL in index.php.
+ * $home_slug ist der Slug der Startseite (default_slug), leer = keine.
  */
-function cms_build_sitemap_xml(array $content_index, string $site_url): string {
+function cms_build_sitemap_xml(array $content_index, string $site_url, string $home_slug = ''): string {
     $site_url = rtrim($site_url, '/');
 
     $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
@@ -492,7 +508,9 @@ function cms_build_sitemap_xml(array $content_index, string $site_url): string {
             continue;
         }
 
-        $loc = $site_url . '/' . $slug;
+        // Die Startseite steht mit der Root-URL drin, nicht mit ihrem Slug —
+        // der leitet nur weiter.
+        $loc = cms_page_url((string)$slug, $site_url, $home_slug);
         $mtime = @filemtime($entry['file']);
 
         $xml .= "    <url>\n";

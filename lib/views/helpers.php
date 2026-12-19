@@ -92,6 +92,43 @@ function admin_enum_options(array $cases, string $selected): string {
 }
 
 /**
+ * <option>-Liste für die Auswahl der Startseite. $index ist der Content-Index
+ * mit Entwürfen (cms_build_content_index()), damit eine Seite schon vor der
+ * Veröffentlichung gewählt werden kann. Entwürfe sind markiert: solange die
+ * Startseite ein Entwurf ist, liefert die Root-URL ein 404.
+ *
+ * Der reservierte Slug "404" fehlt, er liefert immer Status 404. Steht in der
+ * Config ein Slug, zu dem es keine Seite mehr gibt, bleibt er als eigene
+ * Option sichtbar, sonst würde das nächste Speichern ihn still ersetzen.
+ */
+function admin_home_page_options(array $index, string $selected): string {
+    $pages = [];
+    foreach ($index as $slug => $entry) {
+        $slug = (string)$slug;
+        if ($slug === '404') {
+            continue;
+        }
+        $title = trim((string)($entry['meta']['title'] ?? ''));
+        $label = ($title !== '' ? $title : $slug) . ' (/' . $slug . ')';
+        if (cms_is_draft($entry['meta'] ?? [])) {
+            $label .= ' – Entwurf';
+        }
+        $pages[$slug] = $label;
+    }
+    natcasesort($pages);
+    if ($selected !== '' && !isset($pages[$selected])) {
+        $pages = [$selected => '/' . $selected . ' – Seite nicht gefunden'] + $pages;
+    }
+    $html = '';
+    foreach ($pages as $slug => $label) {
+        $slug = (string)$slug;
+        $html .= '<option value="' . e($slug) . '"' . ($slug === $selected ? ' selected' : '') . '>'
+            . e($label) . '</option>';
+    }
+    return $html;
+}
+
+/**
  * Profilbild eines Benutzers als rundes <img>, ohne Bild seine Initialen.
  * $size ist eine der Größen aus assets/admin.css (sm, md, lg).
  */

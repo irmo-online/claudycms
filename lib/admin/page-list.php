@@ -71,6 +71,9 @@ function admin_page_list_rows(array $categories): array {
             'rel'              => $rel,
             'title'            => (string)($meta['title'] ?? pathinfo($rel, PATHINFO_FILENAME)),
             'slug'             => (string)($meta['slug'] ?? ''),
+            // Slug, unter dem das Frontend die Seite führt (Frontmatter oder
+            // Dateipfad) — der Vergleich mit der Startseite braucht ihn.
+            'public_slug'      => cms_page_slug($rel, $meta),
             // Ein Entwurf ist öffentlich nicht erreichbar, weder als Seite
             // noch als rohes Markdown.
             'is_draft'         => cms_is_draft($meta),

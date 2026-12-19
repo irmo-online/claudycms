@@ -194,20 +194,20 @@ function cms_category_image_url(string $image, string $site_url): string {
  *
  * @param list<array{slug: string, title: string, description: string, image: string, order: int}> $pages
  */
-function cms_category_list_html(array $pages, string $style, string $site_url): string {
+function cms_category_list_html(array $pages, string $style, string $site_url, string $home_slug = ''): string {
     if ($pages === []) {
         return '';
     }
     $html = '';
     if ($style !== 'cards') {
         foreach ($pages as $page) {
-            $html .= '<li><a href="' . e($site_url . '/' . $page['slug']) . '">' . e($page['title']) . "</a></li>\n";
+            $html .= '<li><a href="' . e(cms_page_url($page['slug'], $site_url, $home_slug)) . '">' . e($page['title']) . "</a></li>\n";
         }
         return "<ul class=\"category-list\">\n" . $html . '</ul>';
     }
     foreach ($pages as $page) {
         $image = cms_category_image_url($page['image'], $site_url);
-        $html .= '<a class="category-card" href="' . e($site_url . '/' . $page['slug']) . '">';
+        $html .= '<a class="category-card" href="' . e(cms_page_url($page['slug'], $site_url, $home_slug)) . '">';
         if ($image !== '') {
             $html .= '<img class="category-card-image" src="' . e($image) . '" alt="" loading="lazy">';
         }
@@ -232,7 +232,7 @@ function cms_category_list_html(array $pages, string $style, string $site_url): 
  *
  * @param list<array{slug: string, name: string}> $categories
  */
-function cms_category_shortcode_apply(string $html, array $categories, array $content_index, string $current_slug, string $site_url): string {
+function cms_category_shortcode_apply(string $html, array $categories, array $content_index, string $current_slug, string $site_url, string $home_slug = ''): string {
     if (stripos($html, '[category-list') === false) {
         return $html;
     }
@@ -240,7 +240,7 @@ function cms_category_shortcode_apply(string $html, array $categories, array $co
     $quote  = '(?:"|&quot;)';
     $attr   = '([a-z]+)=' . $quote . '([a-z0-9-]*)' . $quote;
     $code   = '\[category-list((?:\s+' . $attr . ')*)\s*\]';
-    $render = static function (array $m) use ($attr, $known, $content_index, $current_slug, $site_url): string {
+    $render = static function (array $m) use ($attr, $known, $content_index, $current_slug, $site_url, $home_slug): string {
         $params = [];
         preg_match_all('~' . $attr . '~i', $m[1], $pairs, PREG_SET_ORDER);
         foreach ($pairs as $pair) {
@@ -251,7 +251,7 @@ function cms_category_shortcode_apply(string $html, array $categories, array $co
             return '';
         }
         $style = ($params['style'] ?? '') === 'cards' ? 'cards' : 'list';
-        return cms_category_list_html(cms_category_pages($category, $content_index, $current_slug), $style, $site_url);
+        return cms_category_list_html(cms_category_pages($category, $content_index, $current_slug), $style, $site_url, $home_slug);
     };
     // Erst die Variante im eigenen Absatz, damit kein <ul> oder <div> in
     // einem <p> landet, dann jede übrige Fundstelle.

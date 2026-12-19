@@ -899,7 +899,7 @@ ok(str_contains($settings_page, 'Empfohlene Größe: zwischen 100×100 und 300×
 ok(str_contains($settings_page, 'Empfohlene Größe: 48×48 px.'), 'Größenhinweis fürs Favicon steht im Upload-Feld');
 $branding_csrf = csrf_from($settings_page);
 
-$front_before = request('GET', '/index.php?slug=home', null, false)['body'];
+$front_before = request('GET', '/', null, false)['body'];
 ok(str_contains($front_before, 'class="site-name"') && !str_contains($front_before, 'site-logo'), 'Frontend zeigt ohne Logo unverändert den Text-Titel');
 ok(!str_contains($front_before, 'rel="icon"'), 'kein <link rel="icon"> ohne Favicon');
 
@@ -921,7 +921,7 @@ $branding_csrf = csrf_from($r['body']);
 
 group('Frontend: Logo vorhanden, Modus "Nur Logo", Position "links" (Default)');
 
-$front = request('GET', '/index.php?slug=home', null, false)['body'];
+$front = request('GET', '/', null, false)['body'];
 ok(str_contains($front, 'class="site-logo"'), '<img class="site-logo"> ist da');
 ok(!str_contains($front, 'site-name'), 'kein Text-Titel neben dem Logo im Modus "Nur Logo"');
 ok(str_contains($front, 'site-header--links'), 'Header trägt die Positions-Klasse "links"');
@@ -938,7 +938,7 @@ ok(is_file($tmp_root . '/assets/branding/favicon.png'), 'Favicon-Datei landet in
 ok(is_file($tmp_root . '/assets/branding/logo.png'), 'Logo-Datei bleibt vom Favicon-Upload unangetastet');
 $branding_csrf = csrf_from($r['body']);
 
-$front = request('GET', '/index.php?slug=home', null, false)['body'];
+$front = request('GET', '/', null, false)['body'];
 ok(str_contains($front, 'rel="icon"') && str_contains($front, 'assets/branding/favicon.png'), 'Favicon-Link erscheint jetzt im <head>');
 
 group('Einstellungen: Position & Anzeige-Modus ändern');
@@ -956,7 +956,7 @@ $branding_csrf = csrf_from($r['body']);
 
 group('Frontend: Logo vorhanden, Modus "Logo + Titel", Position "mittig"');
 
-$front = request('GET', '/index.php?slug=home', null, false)['body'];
+$front = request('GET', '/', null, false)['body'];
 ok(str_contains($front, 'site-header--mittig'), 'Header trägt die Positions-Klasse "mittig"');
 ok(str_contains($front, 'class="site-logo"') && str_contains($front, 'class="site-name"'), 'Logo UND Text-Titel sichtbar im Modus "Logo + Titel"');
 
@@ -970,7 +970,7 @@ $branding_csrf = csrf_from($r['body']);
 
 group('Frontend: Position "rechts"');
 
-$front = request('GET', '/index.php?slug=home', null, false)['body'];
+$front = request('GET', '/', null, false)['body'];
 ok(str_contains($front, 'site-header--rechts'), 'Header trägt die Positions-Klasse "rechts"');
 
 group('Einstellungen: ungültige Position/Anzeige werden server-seitig abgewiesen');
@@ -1028,7 +1028,7 @@ ok(!str_contains($r['body'], 'name="delete_logo"'), 'Löschen-Button für das Lo
 ok(!str_contains($r['body'], 'name="site_logo_position"'), 'Positions-/Anzeige-Dropdown verschwinden wieder ohne Logo');
 $branding_csrf = csrf_from($r['body']);
 
-$front = request('GET', '/index.php?slug=home', null, false)['body'];
+$front = request('GET', '/', null, false)['body'];
 ok(!str_contains($front, 'site-logo'), 'Frontend zeigt nach dem Löschen wieder den Text-Titel');
 ok(str_contains($front, 'rel="icon"'), 'Favicon bleibt weiterhin eingebunden — unabhängig vom gelöschten Logo');
 
@@ -1038,7 +1038,7 @@ clearstatcache(true, $tmp_root . '/assets/branding/favicon.png'); // is_file() c
 ok(!is_file($tmp_root . '/assets/branding/favicon.png'), 'Favicon-Datei ist wirklich weg');
 $branding_csrf = csrf_from($r['body']);
 
-$front = request('GET', '/index.php?slug=home', null, false)['body'];
+$front = request('GET', '/', null, false)['body'];
 ok(!str_contains($front, 'rel="icon"'), 'kein Favicon-Link mehr nach dem Löschen — Frontend wieder im Ausgangszustand');
 
 $r = request('POST', '/admin.php', ['csrf_token' => 'falsches-token', 'delete_logo' => '1']);
@@ -1266,13 +1266,13 @@ ok(str_contains((string)file_get_contents($tmp_root . '/assets/user-fonts/fonts.
 
 preg_match('/name="font_id" value="([a-f0-9]+)"/', $r['body'], $font_match);
 
-$front = request('GET', '/home')['body'];
+$front = request('GET', '/')['body'];
 ok(str_contains($front, '/assets/user-fonts/fonts.css?v='), 'Frontend bindet fonts.css ein');
 $core_at  = strpos($front, 'assets/core.css');
 $fonts_at = strpos($front, 'assets/user-fonts/fonts.css');
 ok($core_at !== false && $fonts_at > $core_at, 'nach core.css');
 put($tmp_root . '/assets/custom.css', 'body { color: #000; }');
-$front = request('GET', '/home')['body'];
+$front = request('GET', '/')['body'];
 ok(strpos($front, 'assets/custom.css') > strpos($front, 'assets/user-fonts/fonts.css'), 'vor custom.css');
 @unlink($tmp_root . '/assets/custom.css');
 
@@ -1294,7 +1294,7 @@ ok($r['status'] === 200 && str_contains($r['body'], 'Schriftdatei nicht gefunden
 $r = request('POST', '/admin.php', ['csrf_token' => $fonts_csrf, 'font_id' => $font_match[1] ?? '', 'delete_font' => '1']);
 ok(str_contains($r['body'], 'Schriftdatei gelöscht.'), 'Löschen meldet Erfolg');
 is_same(glob($tmp_root . '/assets/user-fonts/*.woff2'), [], 'Datei ist entfernt');
-ok(!str_contains(request('GET', '/home')['body'], 'user-fonts'), 'ohne Schriften bindet das Frontend nichts ein');
+ok(!str_contains(request('GET', '/')['body'], 'user-fonts'), 'ohne Schriften bindet das Frontend nichts ein');
 
 group('Tab "Schriften": ZIP-Import');
 $zip_path = $tmp_root . '/fonts-test.zip';
@@ -1668,7 +1668,7 @@ $front_redirect = request('GET', '/index.php?slug=alte-kampagne', null, false);
 is_same($front_redirect['status'], 301, 'index.php liefert 301 für die Redirect-Quelle');
 is_same($front_redirect['location'], '/home', 'Location-Header zeigt auf das Redirect-Ziel');
 
-$front_live_page = request('GET', '/index.php?slug=home', null, false);
+$front_live_page = request('GET', '/', null, false);
 is_same($front_live_page['status'], 200, 'eine lebende Seite bleibt von Redirects unberührt (Vorrang bestätigt)');
 
 $r = request('POST', '/admin.php', [
@@ -2188,7 +2188,7 @@ foreach ($csp_pages as $csp_path) {
         "{$csp_path}: CSP ohne 'unsafe-inline', kein style-Attribut im Markup"
     );
 }
-$r = request('GET', '/index.php?slug=home');
+$r = request('GET', '/');
 ok(
     str_contains((string) header_value($r, 'Content-Security-Policy'), "'unsafe-inline'"),
     "Frontend behält 'unsafe-inline' (pageStyle, Landingpage-HTML)"
@@ -2405,6 +2405,62 @@ $sitemap_resp = request('GET', '/index.php?slug=sitemap.xml', null, false);
 is_same($sitemap_resp['status'], 200, '/sitemap.xml liefert 200');
 ok(str_starts_with($sitemap_resp['body'], '<?xml version="1.0" encoding="UTF-8"?>'), 'Antwort ist eine XML-Sitemap');
 ok(str_contains($sitemap_resp['body'], '<loc>' . $base_url . '/admin-normal</loc>'), 'enthält eine zuvor angelegte, veröffentlichte Seite');
+
+group('Startseite nur unter der Root-URL');
+// home ist laut Test-Config die Startseite. Sie soll nur unter "/" erreichbar
+// sein, ihr Slug leitet per 301 dorthin. Alle Links auf sie zeigen direkt auf
+// "/", damit kein interner Link über die Weiterleitung läuft.
+$root = request('GET', '/', null, false);
+is_same($root['status'], 200, '/ liefert die Startseite mit 200');
+ok(str_contains($root['body'], '<link rel="canonical" href="' . $base_url . '/">'), 'Canonical der Startseite ist die Root-URL');
+ok(str_contains($root['body'], 'href="' . $base_url . '/" class="site-name"'), 'Titel-Link im Header zeigt auf die Root-URL');
+ok(!str_contains($root['body'], 'href="' . $base_url . '/home"'), 'kein Link auf den Slug der Startseite (Navigation, Footer, Header)');
+
+$home_slug_req = request('GET', '/index.php?slug=home', null, false);
+is_same($home_slug_req['status'], 301, 'der Slug der Startseite liefert 301');
+is_same($home_slug_req['location'], $base_url . '/', 'Ziel der Weiterleitung ist die Root-URL');
+is_same(request('GET', '/index.php?slug=home/', null, false)['status'], 301, 'auch mit abschliessendem Slash');
+is_same(request('GET', '/index.php?slug=home&utm_source=test', null, false)['location'], $base_url . '/?utm_source=test', 'weitere Query-Parameter wandern mit');
+is_same(request('POST', '/index.php?slug=home', ['x' => '1'], false)['status'], 200, 'POST auf den Slug wird nicht umgeleitet (Kontaktformular)');
+is_same(request('GET', '/index.php?slug=admin-normal', null, false)['status'], 200, 'andere Seiten bleiben unter ihrem Slug erreichbar');
+
+$sitemap_home = request('GET', '/index.php?slug=sitemap.xml', null, false)['body'];
+ok(str_contains($sitemap_home, '<loc>' . $base_url . '/</loc>'), 'Sitemap führt die Startseite mit der Root-URL');
+ok(!str_contains($sitemap_home, '<loc>' . $base_url . '/home</loc>'), 'Sitemap führt den Slug der Startseite nicht');
+is_same(header_value(request('GET', '/index.php?raw=home.md', null, false), 'Link'), '<' . $base_url . '/>; rel="canonical"', 'rohes Markdown der Startseite zeigt per Canonical auf die Root-URL');
+
+$site_home = request('GET', '/admin.php?action=site')['body'];
+ok(str_contains($site_home, '<select id="default_slug" name="default_slug">'), 'Startseite wird per Auswahlliste festgelegt');
+ok(str_contains($site_home, '<option value="home" selected>'), 'die aktuelle Startseite ist vorausgewählt');
+ok(str_contains($site_home, '<option value="admin-normal">'), 'andere Seiten stehen zur Auswahl');
+ok(!str_contains($site_home, '<option value="404"'), 'der reservierte Slug 404 steht nicht zur Auswahl');
+$list_home = request('GET', '/admin.php')['body'];
+ok(str_contains($list_home, 'badge-home'), '"Alle Seiten" markiert die Startseite');
+
+$cfg_before_home = (string) file_get_contents($tmp_root . '/config/config.php');
+$home_csrf = csrf_from($site_home);
+$r = request('POST', '/admin.php', [
+    'csrf_token'            => $home_csrf,
+    'site_title'            => 'Testseite',
+    'site_domain'           => '',
+    'default_slug'          => 'gibt-es-nicht',
+    'save_website_settings' => '1',
+]);
+ok(str_contains($r['body'], 'Die gewählte Startseite gibt es nicht.'), 'ein unbekannter Slug wird abgewiesen');
+is_same((string) file_get_contents($tmp_root . '/config/config.php'), $cfg_before_home, 'nach der Abweisung bleibt config.php unverändert');
+
+$r = request('POST', '/admin.php', [
+    'csrf_token'            => $home_csrf,
+    'site_title'            => 'Testseite',
+    'site_domain'           => '',
+    'default_slug'          => 'admin-normal',
+    'save_website_settings' => '1',
+]);
+ok(str_contains($r['body'], 'Website-Einstellungen gespeichert'), 'eine andere Seite lässt sich als Startseite festlegen');
+is_same(request('GET', '/index.php?slug=admin-normal', null, false)['location'], $base_url . '/', 'die neue Startseite leitet von ihrem Slug auf die Root-URL');
+is_same(request('GET', '/index.php?slug=home', null, false)['status'], 200, 'die alte Startseite ist wieder unter ihrem Slug erreichbar');
+ok(str_contains(request('GET', '/', null, false)['body'], '<link rel="canonical" href="' . $base_url . '/">'), 'die Root-URL zeigt die neue Startseite mit Canonical auf "/"');
+file_put_contents($tmp_root . '/config/config.php', $cfg_before_home);
 
 group('Custom-404-Seite');
 // Ohne content/404.md: unbekannter Slug liefert den bisherigen generischen
@@ -2686,7 +2742,7 @@ ok(str_contains($r['body'], 'Update eingespielt: Version 9.9.9'), 'Update mit ri
 clearstatcache();
 is_same(trim((string) @file_get_contents($tmp_root . '/VERSION')), '9.9.9', 'VERSION ist eingespielt');
 ok(str_contains(request('GET', '/admin.php?action=update')['body'], 'Sicherung vor dem letzten Update'), 'die Sicherung wird angezeigt');
-is_same(request('GET', '/index.php?slug=home')['status'], 200, 'die Website läuft nach dem Update');
+is_same(request('GET', '/')['status'], 200, 'die Website läuft nach dem Update');
 
 $r = upload_file('/admin.php', ['csrf_token' => $update_csrf, 'current_password' => $password, 'update_upload' => '1'], $update_zip_file);
 ok(str_contains($r['body'], 'bereits installiert'), 'dieselbe Version ohne Bestätigung wird abgewiesen');
@@ -2760,7 +2816,7 @@ ok(str_contains($r['body'], 'Website-Einstellungen gespeichert'), 'save_website_
 ok(str_contains((string) file_get_contents($tmp_root . '/config/config.php'), "'Handler-Testseite'"), 'neuer Seitentitel steht in config.php');
 ok(str_contains((string) file_get_contents($tmp_root . '/config/config.php'), "'redirect_www_variant' => false"), 'ohne Haken bleibt die www-Weiterleitung aus');
 
-$r = request('GET', '/index.php?slug=home', null, false, ['Host: example.test']);
+$r = request('GET', '/', null, false, ['Host: example.test']);
 is_same($r['status'], 200, 'Weiterleitung aus: Aufruf ohne www bleibt stehen');
 
 $r = request('POST', '/admin.php', [
@@ -2777,8 +2833,8 @@ ok(str_contains(request('GET', '/admin.php?action=site')['body'], 'name="redirec
 $r = request('GET', '/index.php?slug=home&x=1', null, false, ['Host: example.test']);
 is_same($r['status'], 301, 'Weiterleitung an: Aufruf ohne www liefert 301');
 is_same($r['location'], 'https://www.example.test/index.php?slug=home&x=1', 'Ziel ist die eingetragene Domain mit Pfad und Query');
-is_same(request('GET', '/index.php?slug=home', null, false, ['Host: www.example.test'])['status'], 200, 'eingetragene Schreibweise wird nicht umgeleitet');
-is_same(request('GET', '/index.php?slug=home', null, false, ['Host: andere.test'])['status'], 200, 'fremder Host wird nicht umgeleitet');
+is_same(request('GET', '/', null, false, ['Host: www.example.test'])['status'], 200, 'eingetragene Schreibweise wird nicht umgeleitet');
+is_same(request('GET', '/', null, false, ['Host: andere.test'])['status'], 200, 'fremder Host wird nicht umgeleitet');
 is_same(request('POST', '/index.php?slug=home', ['x' => '1'], false, ['Host: example.test'])['status'], 200, 'POST wird nicht umgeleitet');
 is_same(request('GET', '/admin.php', null, true, ['Host: example.test'])['status'], 200, 'der Admin wird nicht umgeleitet');
 
@@ -3203,12 +3259,13 @@ ok(!preg_match($php_noise, $site_page . $settings_page), 'keine PHP-Warning im A
 
 $front = request('GET', '/', null, false);
 is_same($front['status'], 200, 'Frontend: / liefert ohne default_slug HTTP 200');
-// Gegen die explizit aufgerufene Seite home, nicht gegen festen Text: der
-// Undo-Test weiter oben hat den Inhalt von home.md schon ausgetauscht.
+// Nicht gegen festen Text: der Undo-Test weiter oben hat den Inhalt von
+// home.md schon ausgetauscht. Dass home die Startseite ist, zeigt die
+// Weiterleitung ihres Slugs auf die Root-URL.
 $home = request('GET', '/index.php?slug=home', null, false);
 preg_match('#<title>(.*?)</title>#s', $front['body'], $front_title);
-preg_match('#<title>(.*?)</title>#s', $home['body'], $home_title);
-ok(($front_title[1] ?? '') !== '' && ($front_title[1] ?? '') === ($home_title[1] ?? null), 'Frontend: / zeigt die Seite home');
+ok(($front_title[1] ?? '') !== '', 'Frontend: / zeigt eine Seite mit Titel');
+ok($home['status'] === 301 && $home['location'] === $base_url . '/', 'Frontend: ohne default_slug gilt home als Startseite (Slug leitet auf / um)');
 ok(!preg_match($php_noise, $front['body']), 'Frontend: keine PHP-Warning im Markup');
 
 $log_tail = (string) @file_get_contents($tmp_root . '/server.log', false, null, $log_offset);

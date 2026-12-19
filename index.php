@@ -129,7 +129,7 @@ if (isset($_GET['raw'])) {
     // Markdown trotzdem lesen (anders als bei noindex).
     $raw_rel  = substr($raw_file, strlen(CONTENT_DIR) + 1);
     $raw_slug = cms_page_slug($raw_rel, $raw_data['meta']);
-    header('Link: ' . cms_canonical_link_header(cms_page_canonical_url($raw_data['meta'], $raw_slug, SITE_URL)));
+    header('Link: ' . cms_canonical_link_header(cms_page_canonical_url($raw_data['meta'], $raw_slug, SITE_URL, DEFAULT_SLUG)));
     header('Content-Type: text/markdown; charset=utf-8');
     readfile($raw_file);
     exit;
@@ -570,8 +570,11 @@ cms_do_action('before_routing', $_cms_cfg);
 $content_index = cms_build_content_index(CONTENT_DIR, '', false);
 
 // Get slug from URL (via .htaccess rewrite)
-$requested_slug = isset($_GET['slug']) ? trim($_GET['slug'], '/') : '';
-if ($requested_slug === '' || $requested_slug === 'index.php') {
+$requested_slug = is_string($_GET['slug'] ?? null) ? trim($_GET['slug'], '/') : '';
+// Merken, ob die Root-URL aufgerufen wurde: die Startseite gibt es nur dort,
+// ihr Slug leitet weiter unten auf "/" um.
+$is_root_request = ($requested_slug === '' || $requested_slug === 'index.php');
+if ($is_root_request) {
     $requested_slug = DEFAULT_SLUG;
 }
 
@@ -581,7 +584,7 @@ if ($requested_slug === '' || $requested_slug === 'index.php') {
 // gebaut, eine zusätzliche Generierung hier ist keine messbare Zusatzlast.
 if ($requested_slug === 'sitemap.xml') {
     header('Content-Type: application/xml; charset=utf-8');
-    echo cms_build_sitemap_xml($content_index, SITE_URL);
+    echo cms_build_sitemap_xml($content_index, SITE_URL, DEFAULT_SLUG);
     exit;
 }
 
@@ -599,6 +602,22 @@ if ($requested_slug === 'robots.txt') {
 
 // Sanitize (allow slashes for nested slugs)
 $requested_slug = preg_replace('/[^a-z0-9_\/-]/i', '', $requested_slug);
+
+// Startseite nur unter der Root-URL: wer sie über ihren Slug aufruft
+// (/home), bekommt ein 301 auf "/". Sonst wäre dieselbe Seite unter zwei
+// Adressen erreichbar. Weitere Query-Parameter (z. B. utm_*) wandern mit.
+// Nur GET und HEAD, wie beim www-Redirect: ein POST ans Kontaktformular
+// käme nach der Umleitung ohne seine Daten an.
+if (!$is_root_request
+    && $requested_slug === DEFAULT_SLUG
+    && isset($content_index[$requested_slug])
+    && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
+    $home_query = $_GET;
+    unset($home_query['slug']);
+    header('Location: ' . cms_page_url($requested_slug, SITE_URL, DEFAULT_SLUG)
+        . ($home_query !== [] ? '?' . http_build_query($home_query) : ''), true, 301);
+    exit;
+}
 
 // 301-Redirects: Content-Seiten haben immer
 // Vorrang (Prüfung direkt darunter), der reservierte Sonderfall "404" bleibt
@@ -677,16 +696,16 @@ if ($requested_slug === '404' || !isset($content_index[$requested_slug])) {
     // Shortcode [category-list ...] — gleiches Muster, deshalb auch in rohem
     // HTML einer Landingpage wirksam.
     $site_categories = cms_categories_load($_cms_cfg);
-    $page_content = cms_category_shortcode_apply($page_content, $site_categories, $content_index, $requested_slug, SITE_URL);
+    $page_content = cms_category_shortcode_apply($page_content, $site_categories, $content_index, $requested_slug, SITE_URL, DEFAULT_SLUG);
     // Kategorien der Seite als Textzeile unter dem Inhalt, nur wenn sitewide
     // eingeschaltet. Eine Landingpage hat keinen Inhalts-Wrapper und bringt
     // ihr eigenes Layout mit, dort bleibt die Zeile weg.
     $page_category_names = (!empty($_cms_cfg['categories_show_on_page']) && !$is_landingpage)
         ? cms_category_names($page_meta['categories'] ?? '', $site_categories)
         : [];
-    // Canonical: optionales Frontmatter-Override, sonst
-    // wie bisher automatisch aus SITE_URL + Slug.
-    $canonical_url = cms_page_canonical_url($page_meta, $requested_slug, SITE_URL);
+    // Canonical: optionales Frontmatter-Override, sonst automatisch aus
+    // SITE_URL + Slug, bei der Startseite die Root-URL.
+    $canonical_url = cms_page_canonical_url($page_meta, $requested_slug, SITE_URL, DEFAULT_SLUG);
     // Verweis auf die rohe Markdown-Fassung, damit KI-Systeme sie finden.
     // Landingpages bestehen aus rohem HTML, dort gibt es kein Markdown.
     $markdown_url = $is_landingpage ? '' : cms_raw_markdown_url($entry['rel'], SITE_URL);
@@ -821,7 +840,7 @@ function is_active(string $item_slug, string $current): bool {
             <!-- Mit Logo: Bild immer, Text-Titel nur im Modus "logo_und_titel"
                  — alt-Text trägt in beiden Fällen SITE_TITLE, damit
                  Screenreader/Suchmaschinen ihn nicht verlieren. -->
-            <a href="<?= SITE_URL ?>/<?= DEFAULT_SLUG ?>" class="site-branding">
+            <a href="<?= SITE_URL ?>/" class="site-branding">
                 <img src="<?= SITE_URL ?>/assets/branding/<?= htmlspecialchars($site_logo) ?>" alt="<?= htmlspecialchars(SITE_TITLE) ?>" class="site-logo">
                 <?php if ($site_logo_display === 'logo_und_titel'): ?>
                     <span class="site-name"><?= htmlspecialchars(SITE_TITLE) ?></span>
@@ -829,20 +848,20 @@ function is_active(string $item_slug, string $current): bool {
             </a>
         <?php else: ?>
             <!-- Ohne Logo: unverändertes Verhalten wie zuvor. -->
-            <a href="<?= SITE_URL ?>/<?= DEFAULT_SLUG ?>" class="site-name"><?= htmlspecialchars(SITE_TITLE) ?></a>
+            <a href="<?= SITE_URL ?>/" class="site-name"><?= htmlspecialchars(SITE_TITLE) ?></a>
         <?php endif; ?>
         <nav class="site-nav">
             <?php foreach ($navigation as $item): ?>
                 <?php if (empty($item['children'])): ?>
                     <!-- Simple nav link (no children) -->
-                    <a href="<?= SITE_URL ?>/<?= htmlspecialchars($item['slug']) ?>"
+                    <a href="<?= htmlspecialchars(cms_page_url($item['slug'], SITE_URL, DEFAULT_SLUG)) ?>"
                        class="nav-link <?= is_active($item['slug'], $current_slug) ? 'active' : '' ?>">
                         <?= htmlspecialchars(strtoupper($item['label'])) ?>
                     </a>
                 <?php else: ?>
                     <!-- Nav link with dropdown submenu -->
                     <div class="nav-dropdown">
-                        <a href="<?= SITE_URL ?>/<?= htmlspecialchars($item['slug']) ?>"
+                        <a href="<?= htmlspecialchars(cms_page_url($item['slug'], SITE_URL, DEFAULT_SLUG)) ?>"
                            class="nav-link <?= is_active($item['slug'], $current_slug) ? 'active' : '' ?>">
                             <?= htmlspecialchars(strtoupper($item['label'])) ?>
                             <svg class="dropdown-arrow" width="10" height="6" viewBox="0 0 10 6" fill="none">
@@ -851,7 +870,7 @@ function is_active(string $item_slug, string $current): bool {
                         </a>
                         <div class="nav-submenu">
                             <?php foreach ($item['children'] as $child): ?>
-                                <a href="<?= SITE_URL ?>/<?= htmlspecialchars($child['slug']) ?>"
+                                <a href="<?= htmlspecialchars(cms_page_url($child['slug'], SITE_URL, DEFAULT_SLUG)) ?>"
                                    class="nav-submenu-link <?= ($child['slug'] === $current_slug) ? 'active' : '' ?>">
                                     <?= htmlspecialchars($child['label']) ?>
                                 </a>
@@ -895,7 +914,7 @@ function is_active(string $item_slug, string $current): bool {
         <?php if (!empty($footer_navigation)): ?>
         <nav class="footer-nav">
             <?php foreach ($footer_navigation as $fi): ?>
-                <a href="<?= SITE_URL ?>/<?= htmlspecialchars($fi['slug']) ?>"><?= htmlspecialchars($fi['label']) ?></a>
+                <a href="<?= htmlspecialchars(cms_page_url($fi['slug'], SITE_URL, DEFAULT_SLUG)) ?>"><?= htmlspecialchars($fi['label']) ?></a>
             <?php endforeach; ?>
         </nav>
         <?php endif; ?>
