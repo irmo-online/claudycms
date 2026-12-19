@@ -112,6 +112,8 @@ cms_send_security_headers(SITE_URL, false);
 // waere ein Entwurf unter seiner Datei-URL lesbar, obwohl die Seite selbst
 // ein 404 liefert. Veroeffentlichte Seiten kommen weiterhin als rohes
 // Markdown heraus — das ist gewollt.
+// Landingpages (contentType: html) liefern statt ihres HTML eine daraus
+// erzeugte Markdown-Fassung.
 if (isset($_GET['raw'])) {
     $raw_file = cms_resolve_content_path((string)$_GET['raw']);
     $raw_data = $raw_file === false ? false : cms_parse_md_file($raw_file, true);
@@ -131,6 +133,22 @@ if (isset($_GET['raw'])) {
     $raw_slug = cms_page_slug($raw_rel, $raw_data['meta']);
     header('Link: ' . cms_canonical_link_header(cms_page_canonical_url($raw_data['meta'], $raw_slug, SITE_URL, DEFAULT_SLUG)));
     header('Content-Type: text/markdown; charset=utf-8');
+
+    // Landingpages bestehen aus rohem HTML. Ihre Markdown-Fassung wird bei
+    // jedem Abruf aus dem HTML erzeugt (lib/html-markdown.php). Vom
+    // Frontmatter gehen nur Titel und Beschreibung mit: pageStyle enthält CSS,
+    // der Rest steuert nur die Website und hilft niemandem beim Lesen.
+    if (($raw_data['meta']['contentType'] ?? 'markdown') === 'html') {
+        require_once __DIR__ . '/lib/html-markdown.php';
+        $raw_meta = array_filter([
+            'title'       => trim((string)($raw_data['meta']['title'] ?? '')),
+            'description' => trim((string)($raw_data['meta']['description'] ?? '')),
+        ], static fn(string $v): bool => $v !== '');
+        $raw_body = cms_html_to_markdown($raw_data['body']);
+        echo $raw_meta !== [] ? cms_serialize_md_file($raw_meta, $raw_body) : $raw_body;
+        exit;
+    }
+
     readfile($raw_file);
     exit;
 }
@@ -706,9 +724,9 @@ if ($requested_slug === '404' || !isset($content_index[$requested_slug])) {
     // Canonical: optionales Frontmatter-Override, sonst automatisch aus
     // SITE_URL + Slug, bei der Startseite die Root-URL.
     $canonical_url = cms_page_canonical_url($page_meta, $requested_slug, SITE_URL, DEFAULT_SLUG);
-    // Verweis auf die rohe Markdown-Fassung, damit KI-Systeme sie finden.
-    // Landingpages bestehen aus rohem HTML, dort gibt es kein Markdown.
-    $markdown_url = $is_landingpage ? '' : cms_raw_markdown_url($entry['rel'], SITE_URL);
+    // Verweis auf die Markdown-Fassung, damit KI-Systeme sie finden. Bei
+    // Landingpages erzeugt der Raw-Zweig oben das Markdown aus dem HTML.
+    $markdown_url = cms_raw_markdown_url($entry['rel'], SITE_URL);
 }
 
 // Search-Console-Verifizierungscode — sitesweiter Einstellungswert, kein

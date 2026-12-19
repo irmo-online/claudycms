@@ -178,6 +178,8 @@ function build_webroot(string $repo_root, string $tmp_root, string $password, in
     copy($repo_root . '/lib/update-check.php', $tmp_root . '/lib/update-check.php');
     // Kategorienliste — admin.php bindet lib/categories.php zwingend ein.
     copy($repo_root . '/lib/categories.php', $tmp_root . '/lib/categories.php');
+    // Markdown-Fassung von Landingpages — index.php bindet sie im Raw-Zweig ein.
+    copy($repo_root . '/lib/html-markdown.php', $tmp_root . '/lib/html-markdown.php');
     // Eigene Schriften — admin.php bindet lib/fonts.php zwingend ein.
     copy($repo_root . '/lib/fonts.php', $tmp_root . '/lib/fonts.php');
     copy($repo_root . '/lib/font-zip.php', $tmp_root . '/lib/font-zip.php');
@@ -770,7 +772,9 @@ group('Markdown-Fassung: Verweis im Kopf und Canonical-Header');
 put($tmp_root . '/content/work/alpha.md', "---\ntitle: Alpha\n---\n\nUnterordner.\n");
 put($tmp_root . '/content/eigener-slug.md', "---\ntitle: Eigen\nslug: anderer-slug\n---\n\nText.\n");
 put($tmp_root . '/content/mit-canonical.md', "---\ntitle: Kanon\ncanonical: https://example.test/original\n---\n\nText.\n");
-put($tmp_root . '/content/md-landing.md', "---\ntitle: Landing\ncontentType: html\n---\n\n<section>HTML</section>\n");
+put($tmp_root . '/content/md-landing.md', "---\ntitle: Landing\ndescription: Kurz erklärt\ncontentType: html\n"
+    . "pageStyle: \".lp{color:red}\"\n---\n\n<style>.lp{color:blue}</style>\n<section class=\"lp\"><h1>Große Überschrift</h1>"
+    . "<p>Text mit <a href=\"/kontakt\">Link</a>.</p><svg aria-hidden=\"true\"><text>Deko</text></svg></section>\n");
 
 $r = request('GET', '/index.php?slug=ki-entwurf');
 ok(str_contains($r['body'], '<link rel="alternate" type="text/markdown" href="' . $base_url . '/content/ki-entwurf.md">'), 'normale Seite verweist auf ihre Markdown-Fassung');
@@ -778,13 +782,31 @@ $r = request('GET', '/index.php?slug=work/alpha');
 ok(str_contains($r['body'], 'href="' . $base_url . '/content/work/alpha.md"'), 'Seite im Unterordner verweist auf den Pfad mit Ordner');
 $r = request('GET', '/index.php?slug=anderer-slug');
 ok(str_contains($r['body'], 'href="' . $base_url . '/content/eigener-slug.md"'), 'eigener Slug: der Verweis nutzt den Dateinamen');
-ok(!str_contains(request('GET', '/index.php?slug=md-landing')['body'], 'text/markdown'), 'Landingpage hat keinen Verweis');
+ok(str_contains(request('GET', '/index.php?slug=md-landing')['body'], '<link rel="alternate" type="text/markdown" href="' . $base_url . '/content/md-landing.md">'), 'Landingpage verweist ebenfalls auf ihre Markdown-Fassung');
 ok(!str_contains(request('GET', '/index.php?slug=gibt-es-nicht')['body'], 'text/markdown'), '404-Seite hat keinen Verweis');
 
 is_same(header_value(request('GET', '/index.php?raw=ki-entwurf.md'), 'Link'), '<' . $base_url . '/ki-entwurf>; rel="canonical"', 'rohes Markdown zeigt per Canonical auf die HTML-Seite');
 is_same(header_value(request('GET', '/index.php?raw=work/alpha.md'), 'Link'), '<' . $base_url . '/work/alpha>; rel="canonical"', 'Unterordner: Canonical mit Ordnerpfad');
 is_same(header_value(request('GET', '/index.php?raw=eigener-slug.md'), 'Link'), '<' . $base_url . '/anderer-slug>; rel="canonical"', 'eigener Slug: Canonical auf den Slug, nicht den Dateinamen');
 is_same(header_value(request('GET', '/index.php?raw=mit-canonical.md'), 'Link'), '<https://example.test/original>; rel="canonical"', 'Canonical aus dem Frontmatter gilt auch für das Markdown');
+
+// Landingpage: das Markdown wird aus dem HTML erzeugt, nicht die Datei
+// ausgeliefert. Vom Frontmatter bleiben nur Titel und Beschreibung.
+$lp_raw = request('GET', '/index.php?raw=md-landing.md', null, false);
+is_same($lp_raw['status'], 200, 'Landingpage: Markdown-Fassung liefert 200');
+ok(str_starts_with((string) header_value($lp_raw, 'Content-Type'), 'text/markdown'), 'Landingpage: Content-Type ist text/markdown');
+is_same(header_value($lp_raw, 'Link'), '<' . $base_url . '/md-landing>; rel="canonical"', 'Landingpage: Canonical zeigt auf die HTML-Seite');
+ok(str_contains($lp_raw['body'], '# Große Überschrift'), 'Landingpage: Überschrift als Markdown, Umlaute intakt');
+ok(str_contains($lp_raw['body'], 'Text mit [Link](/kontakt).'), 'Landingpage: Absatz mit Markdown-Link');
+ok(str_contains($lp_raw['body'], 'title: Landing') && str_contains($lp_raw['body'], 'description: '), 'Landingpage: Titel und Beschreibung stehen im Frontmatter');
+ok(!str_contains($lp_raw['body'], 'contentType') && !str_contains($lp_raw['body'], 'pageStyle'), 'Landingpage: interne Felder wie pageStyle fehlen');
+ok(!str_contains($lp_raw['body'], 'color:') && !str_contains($lp_raw['body'], '<'), 'Landingpage: kein CSS und kein HTML in der Ausgabe');
+ok(!str_contains($lp_raw['body'], 'Deko'), 'Landingpage: dekorative SVG-Grafik fällt weg');
+
+// Ein Entwurf bleibt auch als Landingpage unsichtbar.
+put($tmp_root . '/content/md-landing-entwurf.md', "---\ntitle: LP Entwurf\ncontentType: html\ndraft: true\n---\n\n<p>Geheim</p>\n");
+is_same(request('GET', '/index.php?raw=md-landing-entwurf.md', null, false)['status'], 404, 'Landingpage im Entwurf: Markdown-Fassung liefert 404');
+@unlink($tmp_root . '/content/md-landing-entwurf.md');
 
 // ── Zurück auf Entwurf ──
 
