@@ -790,6 +790,51 @@ is_same(header_value(request('GET', '/index.php?raw=work/alpha.md'), 'Link'), '<
 is_same(header_value(request('GET', '/index.php?raw=eigener-slug.md'), 'Link'), '<' . $base_url . '/anderer-slug>; rel="canonical"', 'eigener Slug: Canonical auf den Slug, nicht den Dateinamen');
 is_same(header_value(request('GET', '/index.php?raw=mit-canonical.md'), 'Link'), '<https://example.test/original>; rel="canonical"', 'Canonical aus dem Frontmatter gilt auch für das Markdown');
 
+// Zitate und Code auf der Website. Die Vorschau im Editor prüft
+// tests/editor-preview.php.
+put($tmp_root . '/content/md-elemente.md', <<<'MD'
+---
+title: Elemente
+---
+
+Davor
+> Erste Zeile mit **fett**
+> zweite <script>alert(1)</script>
+>
+> Zweiter Absatz
+
+Danach 5 > 3
+
+```bash
+# Kommentar
+- punkt
+**x** `y`
+
+> kein Zitat
+<b>
+```
+
+Text mit `**roh** [a](b)` darin.
+
+Ein ` einzelner Backtick.
+
+```
+bleibt
+```
+
+Ende ` hier.
+
+1. eins
+2. zwei
+MD);
+$elements = request('GET', '/index.php?slug=md-elemente', null, false)['body'];
+ok(str_contains($elements, "<p>Davor</p>\n\n<blockquote><p>Erste Zeile mit <strong>fett</strong>\nzweite &lt;script&gt;alert(1)&lt;/script&gt;</p>\n<p>Zweiter Absatz</p></blockquote>\n\n<p>Danach 5 &gt; 3</p>"), 'Zitat: mehrere Zeilen und Absätze, HTML bleibt Text');
+ok(str_contains($elements, "<pre><code class=\"language-bash\"># Kommentar\n- punkt\n**x** `y`\n\n&gt; kein Zitat\n&lt;b&gt;\n</code></pre>"), 'Codeblock bleibt, wie er geschrieben wurde');
+ok(str_contains($elements, '<p>Text mit <code>**roh** [a](b)</code> darin.</p>'), 'Inline-Code bleibt, wie er geschrieben wurde');
+ok(str_contains($elements, "<pre><code>bleibt\n</code></pre>"), 'einzelne Backticks im Text verschlucken keinen Codeblock');
+ok(preg_match('/<(pre|code) \d+>/', $elements) === 0, 'kein Platzhalter bleibt stehen');
+@unlink($tmp_root . '/content/md-elemente.md');
+
 // Landingpage: das Markdown wird aus dem HTML erzeugt, nicht die Datei
 // ausgeliefert. Vom Frontmatter bleiben nur Titel und Beschreibung.
 $lp_raw = request('GET', '/index.php?raw=md-landing.md', null, false);

@@ -202,3 +202,15 @@ a.category-card:hover {
     font-size: 0.85rem;
     color: var(--color-text-light);
 }
+
+/* ─── Zitate ────────────────────────────────────────────────────────────── */
+
+/* Absätze im Zitat übernehmen dessen Farbe, und der letzte verlängert den
+   Randstrich nicht nach unten. */
+.content-text blockquote p {
+    color: inherit;
+}
+
+.content-text blockquote p:last-child {
+    margin-bottom: 0;
+}
