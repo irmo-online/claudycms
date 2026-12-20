@@ -18,7 +18,7 @@ Für Portfolio-Seiten, kleine Unternehmens- und Freelancer-Websites und alle Pro
 - **Design** über Design-Tokens (Farben, Schriften, Layout) und freies CSS, ohne Dateien zu bearbeiten.
 - **Redirects** (301) mit Schutz davor, bestehende Seiten zu verdecken.
 - **SEO:** Sitemap, `robots.txt`, Canonical, Open Graph und Twitter Cards, Search-Console-Verifizierung, Lazy Loading für Bilder, eigene 404-Seite.
-- **Benutzer und Rollen:** Admin und Content Creator, Einladung per Mail, Passwort-Reset.
+- **Benutzer und Rollen:** Admin und Content Creator, Einladung per Mail, Passwort-Reset, Zwei-Faktor-Anmeldung per App.
 - **Kontaktformular** mit SMTP-Versand (PHPMailer).
 - **Eigene Schriften:** Im Admin die ZIP von Google Fonts oder einzelne `.woff2`- und `.ttf`-Dateien hochladen und für Überschriften, Fließtext und Seitenname auswählen.
 - **Datenschutz:** selbst gehostete Schriftarten, kein externes Tracking.
@@ -28,7 +28,7 @@ Für Portfolio-Seiten, kleine Unternehmens- und Freelancer-Websites und alle Pro
 
 ## Sicherheit
 
-Passwort-Hashing mit bcrypt, CSRF-Schutz auf allen Formularen, Schutz vor Session Fixation, Brute-Force-Schutz (je Sitzung, IP und Konto), Path-Traversal-Schutz, Dateiendungs-Whitelist, Bildprüfung über den tatsächlichen Dateiinhalt, Positivliste für SVG und ein Admin-Bereich ohne `'unsafe-inline'` in der Content-Security-Policy. Schwachstellen bitte wie in [SECURITY.md](SECURITY.md) beschrieben melden.
+Passwort-Hashing mit bcrypt, CSRF-Schutz auf allen Formularen, Schutz vor Session Fixation, Brute-Force-Schutz (je Sitzung, IP und Konto), Zwei-Faktor-Anmeldung, Path-Traversal-Schutz, Dateiendungs-Whitelist, Bildprüfung über den tatsächlichen Dateiinhalt, Positivliste für SVG und ein Admin-Bereich ohne `'unsafe-inline'` in der Content-Security-Policy. Schwachstellen bitte wie in [SECURITY.md](SECURITY.md) beschrieben melden.
 
 ## Installation
 
@@ -71,6 +71,24 @@ Wie groß ein Upload sein darf, bestimmen `upload_max_filesize` und `post_max_si
 
 Die KI-Anbindung kann installierte Schriften für Überschriften und Fließtext auswählen, aber keine installieren oder löschen.
 
+## Zwei-Faktor-Anmeldung
+
+Jeder Benutzer kann sie für sich unter „Mein Profil“ einschalten. Danach fragt das CMS beim Anmelden zusätzlich nach einem Code aus einer Authenticator-App (TOTP, zum Beispiel Google Authenticator oder 1Password). Den QR-Code erzeugt der eigene Server, es ist kein fremder Dienst beteiligt. Auf Wunsch merkt sich das CMS ein Gerät für 30 Tage. Auch nach „Passwort vergessen“ ist der Code nötig. Die Uhr des Servers muss stimmen, sonst passen die Codes nicht.
+
+**Handy verloren:**
+
+1. Bei der Einrichtung zeigt das CMS zehn Notfallcodes. Jeder gilt einmal anstelle des App-Codes.
+2. Ein anderer Admin kann die Zwei-Faktor-Anmeldung unter „Benutzer“ zurücksetzen.
+3. Geht beides nicht, per FTP diese Zeile in `config/config.php` eintragen:
+
+```php
+'two_factor_bypass' => true,
+```
+
+Damit reicht für alle Benutzer wieder das Passwort. Anmelden, unter „Mein Profil“ die Zwei-Faktor-Anmeldung ausschalten und die Zeile wieder entfernen. Solange sie gesetzt ist, sehen Admins eine Warnung.
+
+Die KI-Anbindung und die REST-API nutzen eigene Token und fragen nicht nach einem Code.
+
 ## KI-Anbindung einrichten
 
 1. Im Admin unter „Mein Profil" die eigene Connector-URL erzeugen. Der Token gehört zu deinem Benutzerkonto, die Rolle bestimmt, was die KI darf.
@@ -92,6 +110,7 @@ ClaudyCMS/
 │   ├── content.php    Frontmatter, Pfad-Validierung, Seiten-CRUD, Historie
 │   ├── security.php   Session, CSRF, Rate-Limiting, Security-Header
 │   ├── users.php      Benutzer, Rollen, Token
+│   ├── two-factor.php, qr.php   Zwei-Faktor-Anmeldung und QR-Code
 │   ├── media.php, styles.php, redirects.php, categories.php, branding.php
 │   ├── fonts.php, font-zip.php   Eigene Schriften und ZIP-Import
 │   ├── update.php     Update per ZIP-Upload im Admin

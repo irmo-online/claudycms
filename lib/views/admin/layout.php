@@ -64,6 +64,13 @@ if (!defined('CMS_ENTRY')) {
     <div class="msg error"><?= e($error) ?></div>
 <?php endif; ?>
 
+<?php if (two_factor_bypassed() && cms_role_can($admin_role, 'settings')): ?>
+    <div class="msg error" role="status">
+        Die Zwei-Faktor-Anmeldung ist für alle Nutzer ausgesetzt. Entferne <code>two_factor_bypass</code> per FTP aus
+        <code>config/config.php</code>, sobald du sie nicht mehr brauchst.
+    </div>
+<?php endif; ?>
+
 <?php
     // Hinweis auf eine neue Version, nur für Admins. Fragt höchstens einmal
     // am Tag bei GitHub nach, sonst kommt das Ergebnis aus dem Zwischenspeicher.

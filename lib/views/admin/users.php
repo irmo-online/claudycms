@@ -51,6 +51,7 @@ if (!defined('CMS_ENTRY')) {
                         <?= e($u['email']) ?>
                         <?php if ($u['role'] === Role::Admin->value): ?><span class="badge badge-ai"><?= e(Role::Admin->label()) ?></span><?php else: ?><span class="text-muted-small"><?= e(Role::ContentCreator->label()) ?></span><?php endif; ?>
                         <?php if ($u['status'] === UserStatus::Gesperrt->value): ?><span class="badge badge-draft">Gesperrt</span><?php endif; ?>
+                        <?php if (cms_two_factor_enabled($u)): ?><span class="badge badge-home" title="Zwei-Faktor-Anmeldung eingeschaltet">2FA</span><?php endif; ?>
                         <?php if ($is_self): ?><span class="text-muted-small">(du)</span><?php endif; ?>
                     </div>
                     <div class="file-item-actions">
@@ -65,6 +66,14 @@ if (!defined('CMS_ENTRY')) {
                                 <?= $needs_password ? 'Einladung erneut senden' : 'Passwort zurücksetzen' ?>
                             </button>
                         </form>
+
+                        <?php if (cms_two_factor_enabled($u) && !$is_self): ?>
+                            <form class="inline-form" method="post" data-confirm="Zwei-Faktor-Anmeldung von &quot;<?= e($u['email']) ?>&quot; ausschalten? Zur Anmeldung reicht dann das Passwort.">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="user_id" value="<?= e($u['id']) ?>">
+                                <button type="submit" name="two_factor_reset_user" class="btn btn-outline btn-sm">2FA zurücksetzen</button>
+                            </form>
+                        <?php endif; ?>
 
                         <form class="inline-form" method="post">
                             <?= csrf_field() ?>

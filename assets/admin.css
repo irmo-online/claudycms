@@ -29,6 +29,9 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
 .login-form button:hover { background: var(--primary-hover); }
 .login-form-footer { margin-top: 1rem; text-align: center; font-size: 0.85rem; }
 .login-form-footer a { color: var(--text-light); }
+.login-form-hint { margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-light); }
+.login-form-check { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; font-size: 0.9rem; }
+.login-form-check input { width: auto; margin: 0; }
 
 /* Sidebar-Layout: Logo oben in der Sidebar, Hauptnav darunter über
    die volle Höhe, rechts davon eine eigene Topbar NUR über dem Content (nicht
@@ -90,7 +93,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
 .file-list { background: var(--white); border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); overflow: hidden; }
 .file-list-header { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
 .file-list-header h2 { font-size: 1rem; font-weight: 600; }
-.file-item { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1.25rem; border-bottom: 1px solid #f0f0f0; transition: background 0.1s; }
+.file-item { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid #f0f0f0; transition: background 0.1s; }
 .file-item:last-child { border-bottom: none; }
 .file-item:hover { background: #f8f9fa; }
 .file-item-name { font-size: 0.9rem; color: var(--text); display: flex; align-items: center; gap: 0.5rem; }
@@ -98,7 +101,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
 .file-item-meta { font-size: 0.8rem; color: var(--text-light); }
 .file-item a { text-decoration: none; color: var(--primary); font-weight: 500; }
 .file-item a:hover { text-decoration: underline; }
-.file-item-actions { display: flex; align-items: center; gap: 0.75rem; }
+.file-item-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem 0.75rem; }
 
 /* Tab "Alle Seiten": Tabelle mit Sortier-Links in den Spaltenköpfen */
 .file-list-tools { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; justify-content: flex-end; }
@@ -201,6 +204,13 @@ textarea.editor-textarea { width: 100%; min-height: 400px; padding: 1rem; border
 .settings-actions { margin-top: 1.5rem; }
 .settings-divider { border: none; border-top: 1px solid var(--border); margin: 1.25rem 0; }
 
+/* Zwei-Faktor-Anmeldung auf "Mein Profil" */
+.two-factor-setup { display: flex; gap: 2rem; align-items: flex-start; flex-wrap: wrap; }
+.two-factor-setup > div { flex: 1; min-width: 260px; }
+.qr-code { width: 220px; height: 220px; flex-shrink: 0; border: 1px solid var(--border); border-radius: 4px; }
+.two-factor-secret { font-family: var(--mono); font-size: 0.9rem; overflow-wrap: anywhere; }
+.recovery-codes { list-style: none; columns: 2; max-width: 420px; margin: 1.25rem 0; font-family: var(--mono); font-size: 1rem; line-height: 2; }
+
 /* Hilfsklassen: ersetzen die früheren style=""-Attribute im Admin-Markup.
    Die CSP des Admin-Bereichs erlaubt keine Inline-Styles mehr. Die Regeln
    stehen bewusst nach den Komponenten oben, damit sie bei gleicher
@@ -273,4 +283,15 @@ textarea.editor-textarea { width: 100%; min-height: 400px; padding: 1rem; border
     .page-table td[data-label]::before { content: attr(data-label) ": "; }
     .page-table td.page-table-categories:empty { display: none; }
     .page-table .page-table-actions { text-align: left; white-space: normal; padding-top: 0.5rem; }
+}
+
+/* Ausdruck der Notfallcodes: nur der Abschnitt selbst, ohne Rahmen des Admins.
+   Andere Seiten drucken wie bisher. */
+@media print {
+    body:has(.print-section) .admin-sidebar,
+    body:has(.print-section) .admin-topbar,
+    body:has(.print-section) .page-tabs,
+    body:has(.print-section) .msg,
+    body:has(.print-section) .settings-section:not(.print-section),
+    .no-print { display: none; }
 }

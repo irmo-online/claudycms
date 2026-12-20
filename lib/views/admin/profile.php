@@ -53,6 +53,8 @@ if (!defined('CMS_ENTRY')) {
         </form>
     </div>
 
+    <?php require __DIR__ . '/profile-two-factor.php'; ?>
+
     <div class="settings-section mt-section">
         <h2>Profilbild</h2>
         <div class="avatar-editor">

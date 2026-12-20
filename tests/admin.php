@@ -156,6 +156,9 @@ function build_webroot(string $repo_root, string $tmp_root, string $password, in
     // Nutzerverwaltung — admin.php bindet lib/users.php seither
     // zwingend ein und migriert beim ersten Request nach users.json.
     copy($repo_root . '/lib/users.php', $tmp_root . '/lib/users.php');
+    // Zwei-Faktor-Anmeldung samt QR-Code — fest in admin.php eingebunden.
+    copy($repo_root . '/lib/two-factor.php', $tmp_root . '/lib/two-factor.php');
+    copy($repo_root . '/lib/qr.php', $tmp_root . '/lib/qr.php');
     // 301-Redirect-Verwaltung — admin.php und index.php binden
     // lib/redirects.php seither zwingend ein. Dritter Fall desselben
     // Musters (nach lib/media.php, lib/styles.php): ohne die Datei im
@@ -3289,6 +3292,252 @@ ok(str_contains($after_reset, 'Seiten ('), 'nach dem Reset ist die Session einge
 
 $reuse = request('GET', '/admin.php?action=reset_password&token=' . $current_token, null, false)['body'];
 ok(str_contains($reuse, 'ungültig oder abgelaufen'), 'derselbe Token ist nach dem Reset verbraucht — ein zweiter Aufruf schlägt fehl');
+
+// ── Zwei-Faktor-Anmeldung ──
+//
+// Läuft über einen eigenen Admin, damit die übrigen Gruppen ihr Konto ohne
+// zweiten Schritt behalten. $session_* merkt sich Cookies, wenn zwischen
+// Nutzern gewechselt wird.
+
+group('Zwei-Faktor-Anmeldung: Einrichtung unter "Mein Profil"');
+
+// lib/users.php aus dem Wegwerf-Webroot ist aus einer früheren Gruppe schon
+// geladen, CMS_USERS_FILE zeigt also auf die Datei des Test-Servers.
+require_once $tmp_root . '/lib/two-factor.php';
+
+/** Stand von "two_factor" direkt aus der Datei, ohne den Lesecache dieses Prozesses. */
+function tf_state(string $tmp_root): ?array {
+    return find_test_user($tmp_root, 'zwei@example.test')['two_factor'] ?? null;
+}
+
+/** Ändert Felder von "two_factor" in der Datei. Der Server liest sie beim nächsten Request. */
+function tf_patch(string $tmp_root, array $fields): void {
+    cms_users_cache_clear();
+    cms_two_factor_update(find_test_user($tmp_root, 'zwei@example.test')['id'], $fields);
+}
+
+/** Gültiger App-Code. Setzt vorher den benutzten Zeitschritt zurück, sonst müsste der Test 30 Sekunden warten. */
+function tf_fresh_code(string $tmp_root): string {
+    tf_patch($tmp_root, ['last_step' => 0]);
+    return cms_totp_code(tf_state($tmp_root)['secret'], intdiv(time(), CMS_TOTP_PERIOD));
+}
+
+/** Login bis zum Ergebnis des Passwort-Schritts, in einer frischen Session. */
+function tf_login(string $password, string $email = 'zwei@example.test'): array {
+    global $cookie;
+    $cookie = '';
+    $csrf = csrf_from(request('GET', '/admin.php')['body']);
+    return request('POST', '/admin.php', [
+        'csrf_token' => $csrf, 'admin_email' => $email, 'admin_password' => $password,
+    ]);
+}
+
+/** Schickt einen Code an die Codeabfrage der laufenden Session. */
+function tf_send_code(string $code, array $extra = [], string $path = '/admin.php'): array {
+    return request('POST', $path, $extra + [
+        'csrf_token' => csrf_from(request('GET', '/admin.php')['body']), 'two_factor_code' => $code,
+    ]);
+}
+
+tf_login($new_password, 'admin@example.test');
+$session_admin = $cookie;
+$admin_page    = request('GET', '/admin.php?action=users')['body'];
+ok(!str_contains($admin_page, '2FA'), 'ohne Einrichtung keine Kennzeichnung im Tab "Benutzer"');
+request('POST', '/admin.php', [
+    'csrf_token' => csrf_from($admin_page), 'invite_email' => 'zwei@example.test', 'invite_role' => 'admin', 'invite_user' => '1',
+]);
+$tf_id       = find_test_user($tmp_root, 'zwei@example.test')['id'];
+$tf_password = 'zwei-faktor-passwort-1';
+$tf_token    = write_user_token($tmp_root, $tf_id);
+$cookie      = '';
+$tf_csrf     = csrf_from(request('GET', '/admin.php?action=reset_password&token=' . $tf_token)['body']);
+request('POST', '/admin.php?action=reset_password&token=' . $tf_token, [
+    'csrf_token' => $tf_csrf, 'token' => $tf_token, 'new_password' => $tf_password, 'new_password_confirm' => $tf_password,
+]);
+$profile = request('GET', '/admin.php?action=profile')['body'];
+ok(str_contains($profile, 'name="two_factor_start"'), '"Mein Profil" bietet die Einrichtung an');
+$tf_csrf = csrf_from($profile);
+
+$r = request('POST', '/admin.php', ['two_factor_start' => '1']);
+ok(str_contains($r['body'], 'Ungültiges Sicherheits-Token'), 'Einrichtung ohne CSRF-Token wird abgewiesen');
+$r = request('POST', '/admin.php', ['csrf_token' => $tf_csrf, 'two_factor_enable' => '1', 'two_factor_setup_code' => '123456', 'current_password' => $tf_password]);
+ok(str_contains($r['body'], 'Einrichtung ist abgelaufen'), 'Einschalten ohne begonnene Einrichtung geht nicht');
+
+$r = request('POST', '/admin.php', ['csrf_token' => $tf_csrf, 'two_factor_start' => '1']);
+is_same($r['status'], 303, 'Einrichtung beginnt mit einer Weiterleitung');
+$setup = request('GET', '/admin.php?action=profile');
+ok(str_contains($setup['body'], '<svg class="qr-code"'), 'QR-Code steht als SVG in der Seite');
+ok(!str_contains($setup['body'], ' style="'), 'ohne Inline-Styles, die die CSP blockieren würde');
+preg_match('/two-factor-secret">([A-Z2-7 ]+)</', $setup['body'], $m);
+$tf_secret = str_replace(' ', '', $m[1] ?? '');
+is_same(strlen($tf_secret), 32, 'Schlüssel zum Abtippen ist da');
+is_same(tf_state($tmp_root), null, 'vor der Bestätigung steht nichts in users.json');
+
+$r = request('POST', '/admin.php', ['csrf_token' => $tf_csrf, 'two_factor_cancel' => '1']);
+ok(str_contains($r['body'], 'name="two_factor_start"'), 'Abbrechen verwirft die Einrichtung');
+request('POST', '/admin.php', ['csrf_token' => $tf_csrf, 'two_factor_start' => '1']);
+preg_match('/two-factor-secret">([A-Z2-7 ]+)</', request('GET', '/admin.php?action=profile')['body'], $m);
+$tf_secret = str_replace(' ', '', $m[1] ?? '');
+$tf_step   = intdiv(time(), CMS_TOTP_PERIOD);
+
+$r = request('POST', '/admin.php', ['csrf_token' => $tf_csrf, 'two_factor_enable' => '1', 'two_factor_setup_code' => cms_totp_code($tf_secret, $tf_step), 'current_password' => 'falsch']);
+ok(str_contains($r['body'], 'Aktuelles Passwort ist falsch'), 'Einschalten braucht das Passwort');
+$r = request('POST', '/admin.php', ['csrf_token' => $tf_csrf, 'two_factor_enable' => '1', 'two_factor_setup_code' => cms_totp_code($tf_secret, $tf_step - 100), 'current_password' => $tf_password]);
+ok(str_contains($r['body'], 'Der Code passt nicht'), 'Einschalten braucht einen passenden Code');
+is_same(tf_state($tmp_root), null, 'nach beiden Fehlversuchen ist nichts gespeichert');
+$r = request('POST', '/admin.php', ['csrf_token' => $tf_csrf, 'two_factor_enable' => '1', 'two_factor_setup_code' => cms_totp_code($tf_secret, intdiv(time(), CMS_TOTP_PERIOD)), 'current_password' => $tf_password]);
+is_same($r['status'], 303, 'mit Passwort und Code wird eingeschaltet');
+is_same(tf_state($tmp_root)['secret'] ?? '', $tf_secret, 'das Geheimnis steht in users.json');
+
+$codes_page = request('GET', '/admin.php?action=profile')['body'];
+preg_match_all('/<li>([2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4})<\/li>/', $codes_page, $m);
+$tf_codes = $m[1];
+is_same(count($tf_codes), 10, 'zehn Notfallcodes werden angezeigt');
+ok(!str_contains((string)file_get_contents($tmp_root . '/config/users.json'), str_replace('-', '', $tf_codes[0])), 'gespeichert sind nur ihre Hashes');
+$again = request('GET', '/admin.php?action=profile')['body'];
+ok(!str_contains($again, $tf_codes[0]), 'beim zweiten Aufruf sind sie weg');
+ok(!str_contains($again, $tf_secret), 'das Geheimnis zeigt die Seite nicht mehr');
+ok(str_contains($again, 'Unbenutzte Notfallcodes: 10 von 10'), 'die Anzahl steht weiter da');
+
+group('Zwei-Faktor-Anmeldung: Login');
+
+$r = tf_login($tf_password);
+is_same($r['status'], 302, 'richtiges Passwort führt weiter');
+$page = request('GET', '/admin.php')['body'];
+ok(str_contains($page, 'name="two_factor_code"') && !str_contains($page, 'Seiten ('), 'danach kommt die Codeabfrage, nicht der Admin');
+ok(str_contains(request('GET', '/admin.php?action=users')['body'], 'name="two_factor_code"'), 'auch jede andere Admin-Seite zeigt nur die Codeabfrage');
+$users_before = count(load_test_users($tmp_root));
+request('POST', '/admin.php', ['csrf_token' => csrf_from($page), 'invite_email' => 'eindringling@example.test', 'invite_role' => 'admin', 'invite_user' => '1']);
+is_same(count(load_test_users($tmp_root)), $users_before, 'ohne Code läuft kein POST-Handler');
+ok(str_contains(request('GET', '/admin.php?method=recovery')['body'], 'Notfallcode eingeben'), 'die Abfrage für Notfallcodes ist erreichbar');
+
+$r = request('POST', '/admin.php', ['two_factor_code' => tf_fresh_code($tmp_root)]);
+ok(str_contains($r['body'], 'Ungültiges Sicherheits-Token'), 'Code ohne CSRF-Token wird abgewiesen');
+$r = tf_send_code('000000x');
+ok(str_contains($r['body'], 'falsch oder wurde schon benutzt'), 'falscher Code wird abgewiesen');
+is_same(tf_state($tmp_root)['failed'], 1, 'und gezählt');
+$session_before = $cookie;
+$tf_code = tf_fresh_code($tmp_root);
+$r = tf_send_code(substr($tf_code, 0, 3) . ' ' . substr($tf_code, 3));
+is_same($r['status'], 302, 'richtiger Code meldet an, auch mit Leerzeichen');
+ok($cookie !== $session_before, 'die Session-ID wechselt dabei');
+ok(str_contains(request('GET', '/admin.php')['body'], 'Seiten ('), 'danach ist der Admin da');
+is_same(tf_state($tmp_root)['failed'], 0, 'die Fehlversuche sind zurückgesetzt');
+ok(!str_contains(implode("\n", $r['headers']), 'cms_device_'), 'ohne Häkchen wird kein Gerät gemerkt');
+
+tf_login($tf_password);
+$r = tf_send_code($tf_code);
+ok(str_contains($r['body'], 'falsch oder wurde schon benutzt'), 'derselbe Code gilt kein zweites Mal');
+
+// Sperre: Grenze und Dauer kommen aus den Einstellungen. Ein neuer Login mit
+// dem richtigen Passwort darf sie nicht aufheben.
+tf_patch($tmp_root, ['failed' => 0]);
+$tf_max = (int)(static fn(string $f): array => require $f)($tmp_root . '/config/config.php')['max_login_attempts'];
+for ($i = 0; $i < $tf_max; $i++) {
+    $r = tf_send_code('ABC');
+}
+ok(str_contains($r['body'], 'Zu viele falsche Codes'), 'nach zu vielen falschen Codes ist Schluss');
+tf_login($tf_password);
+$r = tf_send_code(tf_fresh_code($tmp_root));
+ok(str_contains($r['body'], 'Zu viele falsche Codes'), 'auch der richtige Code hilft dann nicht, trotz neuer Session');
+tf_patch($tmp_root, ['locked_until' => time() - 1]);
+$r = tf_send_code(tf_fresh_code($tmp_root));
+is_same($r['status'], 302, 'nach Ablauf der Sperre geht es wieder');
+
+group('Zwei-Faktor-Anmeldung: Notfallcodes');
+
+tf_login($tf_password);
+$r = tf_send_code(strtolower($tf_codes[0]), [], '/admin.php?method=recovery');
+is_same([$r['status'], $r['location']], [302, 'admin.php?action=profile'], 'Notfallcode meldet an und führt zu "Mein Profil"');
+is_same(count(tf_state($tmp_root)['recovery']), 9, 'und ist verbraucht');
+tf_login($tf_password);
+$r = tf_send_code($tf_codes[0], [], '/admin.php?method=recovery');
+ok(str_contains($r['body'], 'Der Notfallcode ist falsch'), 'ein zweites Mal gilt er nicht');
+tf_send_code(tf_fresh_code($tmp_root));
+$tf_csrf = csrf_from(request('GET', '/admin.php?action=profile')['body']);
+$r = request('POST', '/admin.php', ['csrf_token' => $tf_csrf, 'two_factor_recovery' => '1', 'current_password' => 'falsch']);
+ok(str_contains($r['body'], 'Aktuelles Passwort ist falsch'), 'neue Notfallcodes brauchen das Passwort');
+request('POST', '/admin.php', ['csrf_token' => $tf_csrf, 'two_factor_recovery' => '1', 'current_password' => $tf_password]);
+ok(str_contains(request('GET', '/admin.php?action=profile')['body'], 'Deine Notfallcodes'), 'neue Notfallcodes werden angezeigt');
+ok(!in_array(hash('sha256', str_replace('-', '', $tf_codes[1])), tf_state($tmp_root)['recovery'], true), 'die alten gelten nicht mehr');
+
+group('Zwei-Faktor-Anmeldung: Gerät merken');
+
+tf_login($tf_password);
+$r = tf_send_code(tf_fresh_code($tmp_root), ['remember_device' => '1']);
+preg_match('/^Set-Cookie:\s*(cms_device_[0-9a-f]+=([0-9a-f]+))(.*)$/im', implode("\n", $r['headers']), $m);
+$tf_device = ['Cookie: ' . ($m[1] ?? '')];
+ok(($m[2] ?? '') !== '' && stripos($m[3], 'HttpOnly') !== false && stripos($m[3], 'SameSite=Lax') !== false, 'Cookie ist gesetzt, HttpOnly und SameSite');
+is_same(tf_state($tmp_root)['devices'][0]['hash'] ?? '', hash('sha256', $m[2] ?? ''), 'gespeichert ist nur der Hash');
+$tf_device_login = static function () use ($tf_password, $tf_device, &$cookie): bool {
+    // Session- und Geräte-Cookie müssen in einer Zeile stehen, wie im Browser.
+    $cookie = '';
+    $csrf   = csrf_from(request('GET', '/admin.php')['body']);
+    $cookie .= '; ' . substr($tf_device[0], strlen('Cookie: '));
+    request('POST', '/admin.php', ['csrf_token' => $csrf, 'admin_email' => 'zwei@example.test', 'admin_password' => $tf_password]);
+    return str_contains(request('GET', '/admin.php')['body'], 'Seiten (');
+};
+ok($tf_device_login(), 'auf dem gemerkten Gerät reicht das Passwort');
+tf_patch($tmp_root, ['devices' => [['hash' => hash('sha256', $m[2] ?? ''), 'expires_at' => time() - 1]]]);
+ok(!$tf_device_login(), 'nach 30 Tagen kommt die Abfrage wieder');
+tf_patch($tmp_root, ['devices' => [['hash' => hash('sha256', $m[2] ?? ''), 'expires_at' => time() + 1000]]]);
+ok($tf_device_login(), 'Gegenprobe mit laufender Frist');
+$r = request('POST', '/admin.php', ['csrf_token' => csrf_from(request('GET', '/admin.php?action=profile')['body']), 'two_factor_devices' => '1']);
+ok(str_contains($r['body'], 'Alle gemerkten Geräte sind vergessen'), '"Alle Geräte vergessen" klappt');
+ok(!$tf_device_login(), 'danach fragt auch dieses Gerät wieder');
+
+group('Zwei-Faktor-Anmeldung: Passwort vergessen, Zurücksetzen, Notausgang');
+
+tf_patch($tmp_root, ['devices' => [['hash' => str_repeat('a', 64), 'expires_at' => time() + 1000]]]);
+$tf_token    = write_user_token($tmp_root, $tf_id);
+$tf_password = 'zwei-faktor-passwort-2';
+$cookie      = '';
+$tf_csrf     = csrf_from(request('GET', '/admin.php?action=reset_password&token=' . $tf_token)['body']);
+$r = request('POST', '/admin.php?action=reset_password&token=' . $tf_token, [
+    'csrf_token' => $tf_csrf, 'token' => $tf_token, 'new_password' => $tf_password, 'new_password_confirm' => $tf_password,
+]);
+is_same($r['status'], 302, 'neues Passwort per Mail-Link wird gespeichert');
+$page = request('GET', '/admin.php')['body'];
+ok(str_contains($page, 'name="two_factor_code"') && str_contains($page, 'neues Passwort ist gespeichert'), 'der Mail-Link allein meldet nicht an, der Code fehlt noch');
+is_same(tf_state($tmp_root)['devices'], [], 'ein neues Passwort vergisst alle gemerkten Geräte');
+$tf_session_open = $cookie;
+
+// Der Admin setzt zurück.
+$cookie  = $session_admin;
+$page    = request('GET', '/admin.php?action=users')['body'];
+ok(str_contains($page, '>2FA</span>') && str_contains($page, 'name="two_factor_reset_user"'), 'Tab "Benutzer" zeigt "2FA" und den Knopf zum Zurücksetzen');
+$r = request('POST', '/admin.php', ['csrf_token' => csrf_from($page), 'user_id' => $admin_id, 'two_factor_reset_user' => '1']);
+ok(str_contains($r['body'], 'Deine eigene Zwei-Faktor-Anmeldung'), 'für das eigene Konto geht das hier nicht');
+$r = request('POST', '/admin.php', ['csrf_token' => csrf_from($page), 'user_id' => $tf_id, 'two_factor_reset_user' => '1']);
+ok(str_contains($r['body'], 'zwei@example.test ausgeschaltet'), 'für andere schon');
+is_same(tf_state($tmp_root), null, 'Geheimnis, Notfallcodes und Geräte sind gelöscht');
+$cookie = $tf_session_open;
+ok(str_contains(request('GET', '/admin.php')['body'], 'name="admin_password"'), 'eine offene Codeabfrage beginnt danach von vorn');
+$r = request('POST', '/admin.php', ['two_factor_code' => '123456']);
+ok(str_contains($r['body'], 'Anmeldung ist abgelaufen'), 'ein verspäteter Code bekommt eine Erklärung');
+
+// Notausgang per FTP.
+cms_users_cache_clear();
+cms_two_factor_enable($tf_id, $tf_secret, 0);
+tf_login($tf_password);
+ok(str_contains(request('GET', '/admin.php')['body'], 'name="two_factor_code"'), 'wieder eingeschaltet: die Abfrage kommt');
+patch_test_config($tmp_root, ['two_factor_bypass' => true]);
+tf_login($tf_password);
+$page = request('GET', '/admin.php')['body'];
+ok(str_contains($page, 'Seiten (') && str_contains($page, 'für alle Nutzer ausgesetzt'), 'mit two_factor_bypass reicht das Passwort, und der Admin warnt');
+$tf_csrf = csrf_from(request('GET', '/admin.php?action=profile')['body']);
+$r = request('POST', '/admin.php', ['csrf_token' => $tf_csrf, 'two_factor_disable' => '1', 'current_password' => 'falsch']);
+ok(str_contains($r['body'], 'Aktuelles Passwort ist falsch') && tf_state($tmp_root) !== null, 'Ausschalten braucht das Passwort');
+$r = request('POST', '/admin.php', ['csrf_token' => $tf_csrf, 'two_factor_disable' => '1', 'current_password' => $tf_password]);
+ok(str_contains($r['body'], 'Zwei-Faktor-Anmeldung ausgeschaltet') && tf_state($tmp_root) === null, 'mit Passwort wird ausgeschaltet');
+$cfg_without_bypass = (static fn(string $f): array => require $f)($tmp_root . '/config/config.php');
+unset($cfg_without_bypass['two_factor_bypass']);
+put($tmp_root . '/config/config.php', "<?php\nreturn " . var_export($cfg_without_bypass, true) . ";\n");
+
+$cookie = $session_admin;
+$page   = request('GET', '/admin.php?action=users')['body'];
+ok(str_contains($page, 'zwei@example.test'), 'die Session des ersten Admins lief die ganze Zeit weiter');
+request('POST', '/admin.php', ['csrf_token' => csrf_from($page), 'user_id' => $tf_id, 'delete_user' => '1']);
 
 group('Fehlende Config-Schlüssel: Defaults aus lib/config.php');
 // Zustand nach einem Update, dessen Config-Migration nicht gelaufen ist: die

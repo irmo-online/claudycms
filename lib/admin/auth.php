@@ -10,7 +10,10 @@ declare(strict_types=1);
  *   - Reset-/Einladungs-Token pro Nutzer (config/reset/)
  *   - handle_forgot_password_request() / handle_reset_password_request()
  *   - destroy_session() / is_logged_in() / current_user() / require_role()
- *   - handle_login_request()
+ *   - handle_login_request() / complete_login()
+ *
+ * Den zweiten Schritt der Anmeldung (Code aus der App) regelt
+ * lib/admin/two-factor.php.
  *
  * Braucht lib/users.php beim Einbinden (CMS_DUMMY_PASSWORD_HASH), alles
  * andere (MAX_LOGIN_ATTEMPTS, post_str(), send_user_email()) erst zur Laufzeit.
@@ -395,18 +398,20 @@ function handle_reset_password_request(): ?string {
     }
     consume_user_token($user['id']); // Single-Use — ein zweiter Aufruf desselben Links schlägt danach fehl
 
-    session_regenerate_id(true); // wie beim normalen Login (Session-Fixation)
-    $_SESSION['user_id'] = $user['id'];
-    // Session-Lebensdauer (L5): wie beim normalen Login, siehe dort.
-    $_SESSION['login_time']    = time();
-    $_SESSION['last_activity'] = time();
-    cms_record_user_login($user['id']);
+    // Der Link aus der Mail ersetzt nur das Passwort. Ohne die Codeabfrage
+    // käme mit dem Postfach allein hinein, wer den zweiten Faktor nicht hat.
+    $user = cms_find_user_by_id($user['id']) ?? $user;
+    if (two_factor_required($user)) {
+        begin_two_factor_login($user, 'Dein neues Passwort ist gespeichert. Für die Anmeldung fehlt noch der Code.');
+    } else {
+        complete_login($user);
+    }
 
     // Bestätigungsmail ist best-effort: ein Fehlschlag macht den bereits
     // erfolgreichen Reset nicht rückgängig — das Fail-Closed-Prinzip
     // gilt nur für die Anfrage-Mail, nicht mehr für die Bestätigung
-    // danach. Der Nutzer ist ohnehin schon eingeloggt und sieht sein neues
-    // Passwort funktionieren.
+    // danach. Der Nutzer ist ohnehin schon eingeloggt (oder bei der
+    // Codeabfrage) und sieht sein neues Passwort funktionieren.
     $cfg  = load_config();
     $site = $cfg['site_title'] !== '' ? $cfg['site_title'] : 'deine Website';
     if ($is_new_account) {
@@ -519,15 +524,32 @@ function require_role(string $permission): void {
     }
 }
 
+/** Meldet den Nutzer in der laufenden Session an. Alle Prüfungen sind Sache des Aufrufers. */
+function complete_login(array $user): void {
+    session_regenerate_id(true); // Prevent session fixation
+    unset($_SESSION['two_factor_pending']);
+    $_SESSION['user_id'] = $user['id'];
+    // Session-Lebensdauer (L5): Grundlage fuer Idle-Timeout und
+    // absolutes Maximum in is_logged_in().
+    $_SESSION['login_time']    = time();
+    $_SESSION['last_activity'] = time();
+    cms_record_user_login($user['id']);
+}
+
 /**
  * Verarbeitet den POST des Login-Formulars. Bei Erfolg leitet die Funktion
  * weiter und kehrt nicht zurück, sonst gibt sie den Fehlertext für das
  * Formular zurück.
+ *
+ * Ist die Zwei-Faktor-Anmeldung an, ist der Nutzer danach noch nicht
+ * angemeldet, sondern landet bei der Codeabfrage.
  */
 function handle_login_request(): string {
     if (!verify_csrf()) {
         return ADMIN_CSRF_ERROR;
-    } elseif (!check_rate_limit() || !check_ip_rate_limit()) {
+    }
+    unset($_SESSION['two_factor_pending']); // neuer Versuch, der alte zählt nicht mehr
+    if (!check_rate_limit() || !check_ip_rate_limit()) {
         // L7: auch ein Versuch waehrend eines aktiven Lockouts geloggt — genau
         // das ist das Muster eines laufenden Angriffs (Brute-Force trotz Sperre).
         error_log('[CMS Login] Versuch waehrend aktivem Lockout, IP=' . cms_client_ip());
@@ -557,13 +579,11 @@ function handle_login_request(): string {
             reset_login_attempts();
             reset_ip_login_attempts();
             reset_account_login_attempts($email);
-            cms_record_user_login($user['id']);
-            session_regenerate_id(true); // Prevent session fixation
-            $_SESSION['user_id'] = $user['id'];
-            // Session-Lebensdauer (L5): Grundlage fuer Idle-Timeout und
-            // absolutes Maximum in is_logged_in().
-            $_SESSION['login_time']    = time();
-            $_SESSION['last_activity'] = time();
+            if (two_factor_required($user) && !two_factor_device_trusted($user)) {
+                begin_two_factor_login($user);
+            } else {
+                complete_login($user);
+            }
 
             header('Location: admin.php');
             exit;
