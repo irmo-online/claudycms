@@ -1,0 +1,12 @@
+# Verwaltet im Repo irmo-online/claudycms (.github/download/htaccess).
+# Änderungen hier auf dem Server überschreibt der Workflow "Download-Adresse".
+#
+# Die Adresse der ZIP bleibt bei jedem Release gleich. Ohne diese Angabe
+# liefert der Browser nach einem Release womöglich noch die alte Datei aus
+# seinem Cache. Mit "no-cache" darf er sie behalten, fragt aber vor jedem
+# Download nach, ob es eine neuere gibt.
+<IfModule mod_headers.c>
+    <FilesMatch "\.zip$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>
