@@ -509,25 +509,41 @@ function cms_update_user_email(string $id, string $email): array {
  * laufen. Für Passwort, MCP-Token und den Login-Zeitstempel genügt es.
  */
 function cms_update_user_fields(string $id, array $fields): bool {
+    return cms_modify_user($id, static fn(array $user): array => array_merge($user, $fields));
+}
+
+/**
+ * Ändert einen Nutzer abhängig von seinem aktuellen Stand. $change läuft
+ * innerhalb des Locks, bekommt den frisch gelesenen Datensatz und gibt den
+ * neuen zurück, oder null, wenn nichts zu schreiben ist.
+ *
+ * @param callable(array): ?array $change
+ * @return bool false bei unbekannter id oder Schreibfehler
+ */
+function cms_modify_user(string $id, callable $change): bool {
     $handle = cms_users_open_locked();
     if ($handle === false) {
         return false;
     }
     $users = cms_users_read_locked($handle);
 
-    $found = false;
+    $found   = false;
+    $changed = null;
     foreach ($users as &$user) {
         if (($user['id'] ?? '') === $id) {
-            $user  = array_merge($user, $fields);
-            $found = true;
+            $found   = true;
+            $changed = $change($user);
+            if ($changed !== null) {
+                $user = $changed;
+            }
             break;
         }
     }
     unset($user);
 
-    if (!$found) {
+    if (!$found || $changed === null) {
         cms_users_close_locked($handle);
-        return false;
+        return $found;
     }
 
     $ok = cms_users_write_locked($handle, $users);
@@ -535,8 +551,19 @@ function cms_update_user_fields(string $id, array $fields): bool {
     return $ok;
 }
 
+/**
+ * Setzt das Passwort. Geräte, die sich die Zwei-Faktor-Anmeldung gemerkt hat,
+ * werden dabei vergessen: wer sein Passwort ändert, weil es jemand kennt, will
+ * auch dessen Gerät aussperren.
+ */
 function cms_set_user_password(string $id, string $password_hash): bool {
-    return cms_update_user_fields($id, ['password_hash' => $password_hash]);
+    return cms_modify_user($id, static function (array $user) use ($password_hash): array {
+        $user['password_hash'] = $password_hash;
+        if (isset($user['two_factor'])) {
+            $user['two_factor']['devices'] = [];
+        }
+        return $user;
+    });
 }
 
 /** Erzeugt einen neuen MCP-Token und speichert nur dessen Hash. Rückgabe: der Klartext-Token für den Connector-Link, oder null bei Schreibfehler/unbekannter id. */

@@ -62,6 +62,11 @@ require_once __DIR__ . '/lib/enums.php';
 // keine weiteren Konstanten vorher.
 require_once __DIR__ . '/lib/users.php';
 
+// Zwei-Faktor-Anmeldung: Codes, Notfallcodes, gemerkte Geräte. Braucht
+// cms_modify_user() aus lib/users.php. Der QR-Code dazu kommt aus lib/qr.php.
+require_once __DIR__ . '/lib/two-factor.php';
+require_once __DIR__ . '/lib/qr.php';
+
 // 301-Redirect-Verwaltung — geteilt mit mcp.php.
 // Braucht nur CMS_ENTRY, keine weiteren Konstanten vorher.
 require_once __DIR__ . '/lib/redirects.php';
@@ -91,6 +96,7 @@ require_once __DIR__ . '/lib/admin/result.php';
 require_once __DIR__ . '/lib/admin/handlers-content.php';
 require_once __DIR__ . '/lib/admin/handlers-settings.php';
 require_once __DIR__ . '/lib/admin/handlers-users.php';
+require_once __DIR__ . '/lib/admin/handlers-two-factor.php';
 require_once __DIR__ . '/lib/admin/handlers-redirects.php';
 require_once __DIR__ . '/lib/admin/handlers-categories.php';
 require_once __DIR__ . '/lib/admin/handlers-branding.php';
@@ -102,6 +108,7 @@ require_once __DIR__ . '/lib/admin/page-list.php';
 
 // Anmeldung, Sitzung, Passwort-Reset und Mailversand.
 require_once __DIR__ . '/lib/admin/auth.php';
+require_once __DIR__ . '/lib/admin/two-factor.php';
 require_once __DIR__ . '/lib/admin/mail.php';
 
 // Helfer für die Templates unter lib/views/ (Auth-Renderer, CSS-Link, Icons).
@@ -207,6 +214,22 @@ if (($_GET['action'] ?? '') === 'reset_password') {
     exit;
 }
 
+// ─── Zweiter Schritt der Anmeldung ──────────────────────────────────────────
+// Das Passwort stimmte, angemeldet ist der Nutzer aber erst mit dem Code.
+$pending_user = two_factor_pending_user();
+if ($pending_user !== null) {
+    $code_error = isset($_POST['two_factor_code']) ? handle_two_factor_request($pending_user) : null;
+    admin_render_auth('two-factor', 'Code eingeben', [
+        'error'    => $code_error,
+        'notice'   => two_factor_pending_notice(),
+        'recovery' => get_str('method') === 'recovery',
+    ]);
+    exit;
+}
+if (isset($_POST['two_factor_code'])) {
+    $login_error = 'Die Anmeldung ist abgelaufen. Bitte melde dich noch einmal an.';
+}
+
 // Show login form if not authenticated
 if (!is_logged_in()) {
     admin_render_auth('login', 'Admin Login', ['error' => $login_error ?? null]);
@@ -303,6 +326,13 @@ $post_handlers = [
     'regenerate_own_token'   => handle_regenerate_own_token(...),
     'upload_avatar'          => handle_upload_avatar(...),
     'delete_avatar'          => handle_delete_avatar(...),
+    'two_factor_start'       => handle_two_factor_start(...),
+    'two_factor_cancel'      => handle_two_factor_cancel(...),
+    'two_factor_enable'      => handle_two_factor_enable(...),
+    'two_factor_recovery'    => handle_two_factor_recovery(...),
+    'two_factor_devices'     => handle_two_factor_devices(...),
+    'two_factor_disable'     => handle_two_factor_disable(...),
+    'two_factor_reset_user'  => handle_two_factor_reset_user(...),
     'invite_user'            => handle_invite_user(...),
     'send_user_token'        => handle_send_user_token(...),
     'regenerate_user_token'  => handle_regenerate_user_token(...),
