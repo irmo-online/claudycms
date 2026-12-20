@@ -324,6 +324,7 @@ $post_handlers = [
     // Update per ZIP
     'update_upload'          => handle_update_upload(...),
     'update_restore'         => handle_update_restore(...),
+    'update_check_now'       => handle_update_check_now(...),
 ];
 
 $post_key = array_key_first(array_intersect_key($post_handlers, $_POST));

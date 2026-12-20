@@ -13,6 +13,7 @@ declare(strict_types=1);
  * die Admin-CSP (connect-src 'self') bleibt dadurch unverändert, und GitHub
  * sieht nur die IP-Adresse des Servers. Ist GitHub nicht erreichbar, gibt es
  * keinen Hinweis, und der nächste Versuch kommt frühestens nach einer Stunde.
+ * Auf der Seite "Update" können Admins auch sofort prüfen.
  *
  * Abschaltbar in den Einstellungen ('update_check_enabled').
  */
@@ -41,6 +42,9 @@ const CMS_UPDATE_CHECK_INTERVAL = 86400;
 
 /** Abstand nach einer fehlgeschlagenen Abfrage. */
 const CMS_UPDATE_CHECK_RETRY = 3600;
+
+/** Mindestabstand für "Jetzt prüfen", gegen mehrfaches Klicken. */
+const CMS_UPDATE_CHECK_MANUAL_GAP = 60;
 
 /** Wartezeit auf GitHub in Sekunden. Der Admin soll dadurch nie spürbar langsamer werden. */
 const CMS_UPDATE_CHECK_TIMEOUT = 3;
@@ -129,7 +133,10 @@ function cms_update_check_fetch(string $url): ?string {
  * Liest den Zwischenspeicher. Eine fehlende oder kaputte Datei gilt als
  * leer, dann wird sofort neu abgefragt.
  *
- * @return array{next_check_at: int, latest: array{version: string, url: string, security: bool}|null}
+ * checked_at ist die letzte erfolgreiche Abfrage, tried_at der letzte
+ * Versuch. In älteren Zwischenspeichern fehlen beide und gelten als 0.
+ *
+ * @return array{next_check_at: int, checked_at: int, tried_at: int, latest: array{version: string, url: string, security: bool}|null}
  */
 function cms_update_check_read_cache(string $raw): array {
     $data   = json_decode($raw, true);
@@ -144,8 +151,11 @@ function cms_update_check_read_cache(string $raw): array {
             'security' => ($latest['security'] ?? false) === true,
         ];
     }
+    $time = static fn(string $key): int => is_array($data) && is_int($data[$key] ?? null) ? $data[$key] : 0;
     return [
-        'next_check_at' => is_array($data) && is_int($data['next_check_at'] ?? null) ? $data['next_check_at'] : 0,
+        'next_check_at' => $time('next_check_at'),
+        'checked_at'    => $time('checked_at'),
+        'tried_at'      => $time('tried_at'),
         'latest'        => $latest,
     ];
 }
@@ -161,49 +171,109 @@ function cms_update_check_cached_latest(string $root): ?array {
     return $raw === false ? null : cms_update_check_read_cache($raw)['latest'];
 }
 
+/** Zeitpunkt der letzten erfolgreichen Abfrage, 0 wenn unbekannt. */
+function cms_update_check_last_checked(string $root): int {
+    $raw = @file_get_contents($root . '/' . CMS_UPDATE_CHECK_CACHE);
+    return $raw === false ? 0 : cms_update_check_read_cache($raw)['checked_at'];
+}
+
 /**
  * Neuestes Release, aus dem Zwischenspeicher oder frisch von GitHub, wenn
- * der Speicher abgelaufen ist.
+ * der Speicher abgelaufen ist. Mit $manual ("Jetzt prüfen") wird auch vor
+ * Ablauf gefragt, aber höchstens einmal pro Minute.
  *
  * Die Datei wird während der Abfrage gesperrt. Läuft schon eine Abfrage aus
  * einem anderen Request, wird nicht gewartet, sondern der alte Stand genutzt.
  * Nach einem Fehler bleibt das zuletzt bekannte Release stehen.
  *
  * @param callable(string): ?string $fetch Abruf der URL, austauschbar für Tests
- * @return array{version: string, url: string, security: bool}|null
+ * @return array{status: 'ok'|'failed'|'cached'|'busy'|'unwritable', latest: array{version: string, url: string, security: bool}|null}
+ *         ok = frisch abgefragt, failed = Abfrage gescheitert, cached = noch
+ *         nicht wieder fällig, busy = ein anderer Request fragt gerade
  */
-function cms_update_check_latest(string $root, ?callable $fetch = null, ?int $now = null): ?array {
+function cms_update_check_run(string $root, bool $manual = false, ?callable $fetch = null, ?int $now = null): array {
     $fetch ??= cms_update_check_fetch(...);
     $now   ??= time();
 
     $handle = @fopen($root . '/' . CMS_UPDATE_CHECK_CACHE, 'c+');
     if ($handle === false) {
-        return null;
+        return ['status' => 'unwritable', 'latest' => null];
     }
     try {
         if (!flock($handle, LOCK_EX | LOCK_NB)) {
-            return cms_update_check_cached_latest($root);
+            return ['status' => 'busy', 'latest' => cms_update_check_cached_latest($root)];
         }
         $cache = cms_update_check_read_cache((string)stream_get_contents($handle));
-        if ($now < $cache['next_check_at']) {
-            return $cache['latest'];
+        $due   = $now >= $cache['next_check_at'];
+        // Liegt tried_at in der Zukunft, wurde die Serveruhr verstellt. Das
+        // darf den Knopf nicht sperren.
+        $since = $now - $cache['tried_at'];
+        if ($manual ? ($since >= 0 && $since < CMS_UPDATE_CHECK_MANUAL_GAP) : !$due) {
+            return ['status' => 'cached', 'latest' => $cache['latest']];
         }
 
         $body   = $fetch(CMS_UPDATE_CHECK_URL);
         $parsed = $body === null ? null : cms_update_check_parse($body);
-        $cache  = $parsed === null
-            ? ['next_check_at' => $now + CMS_UPDATE_CHECK_RETRY, 'latest' => $cache['latest']]
-            : ['next_check_at' => $now + CMS_UPDATE_CHECK_INTERVAL, 'latest' => $parsed];
+        $cache['tried_at'] = $now;
+        if ($parsed === null) {
+            $retry = $now + CMS_UPDATE_CHECK_RETRY;
+            // Ein gescheiterter Klick verschiebt die nächste Prüfung nicht nach hinten.
+            $cache['next_check_at'] = $due ? $retry : min($cache['next_check_at'], $retry);
+        } else {
+            $cache['next_check_at'] = $now + CMS_UPDATE_CHECK_INTERVAL;
+            $cache['checked_at']    = $now;
+            $cache['latest']        = $parsed;
+        }
 
         ftruncate($handle, 0);
         rewind($handle);
         fwrite($handle, (string)json_encode($cache, JSON_UNESCAPED_SLASHES));
         fflush($handle);
-        return $cache['latest'];
+        return ['status' => $parsed === null ? 'failed' : 'ok', 'latest' => $cache['latest']];
     } finally {
         flock($handle, LOCK_UN);
         fclose($handle);
     }
+}
+
+/**
+ * Wie cms_update_check_run() ohne $manual, aber nur das Release.
+ *
+ * @param callable(string): ?string|null $fetch Abruf der URL, austauschbar für Tests
+ * @return array{version: string, url: string, security: bool}|null
+ */
+function cms_update_check_latest(string $root, ?callable $fetch = null, ?int $now = null): ?array {
+    return cms_update_check_run($root, false, $fetch, $now)['latest'];
+}
+
+/**
+ * "Jetzt prüfen" auf der Seite "Update": fragt sofort bei GitHub nach und
+ * liefert die Rückmeldung für den Admin.
+ *
+ * @param callable(string): ?string|null $fetch Abruf der URL, austauschbar für Tests
+ * @return array{ok: bool, message: string}
+ */
+function cms_update_check_now(array $cfg, string $root, ?callable $fetch = null, ?int $now = null): array {
+    if (!cms_update_check_enabled($cfg)) {
+        return ['ok' => false, 'message' => 'Die Update-Prüfung ist ausgeschaltet. Einschalten lässt sie sich unter „Einstellungen“.'];
+    }
+    $result = cms_update_check_run($root, true, $fetch, $now);
+    if ($result['status'] !== 'ok' || $result['latest'] === null) {
+        return ['ok' => false, 'message' => match ($result['status']) {
+            'cached'     => 'Die letzte Prüfung ist weniger als eine Minute her. Bitte versuche es gleich noch einmal.',
+            'busy'       => 'Es läuft gerade schon eine Prüfung. Bitte lade die Seite gleich neu.',
+            'unwritable' => 'Die Datei ' . CMS_UPDATE_CHECK_CACHE . ' lässt sich nicht schreiben. Bitte prüfe die Schreibrechte.',
+            default      => 'GitHub ist gerade nicht erreichbar. Bitte versuche es später noch einmal.',
+        }];
+    }
+    $latest    = $result['latest']['version'];
+    $installed = cms_update_installed_version($root);
+    if (preg_match('/^\d+\.\d+\.\d+$/', $installed) !== 1) {
+        return ['ok' => true, 'message' => "Geprüft: Die neueste Version ist {$latest}. Die installierte Version ist unbekannt."];
+    }
+    return ['ok' => true, 'message' => version_compare($latest, $installed, '>')
+        ? "Geprüft: Version {$latest} ist verfügbar."
+        : "Geprüft: Du hast die neueste Version ({$installed})."];
 }
 
 /**

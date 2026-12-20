@@ -8,16 +8,31 @@ if (!defined('CMS_ENTRY')) {
 $update_root    = dirname(__DIR__, 3);
 $update_enabled = cms_update_enabled(load_config());
 $update_backup  = cms_update_backup_info($update_root);
-$update_latest  = cms_update_check_enabled(load_config()) ? cms_update_check_cached_latest($update_root) : null;
+$update_check   = cms_update_check_enabled(load_config());
+$update_latest  = $update_check ? cms_update_check_cached_latest($update_root) : null;
+$update_checked = $update_check ? cms_update_check_last_checked($update_root) : 0;
 $update_limit   = min(array_filter([CMS_UPDATE_ZIP_MAX_SIZE, admin_ini_bytes('upload_max_filesize'), admin_ini_bytes('post_max_size')]));
 ?>
     <div class="settings-section">
-        <h2>Update per ZIP</h2>
+        <h2>Version</h2>
         <p>Installierte Version: <strong><?= e(cms_update_installed_version($update_root) ?: 'unbekannt') ?></strong></p>
         <?php if ($update_latest !== null): ?>
             <p>Neueste Version: <strong><?= e($update_latest['version']) ?></strong>
                 (<a href="<?= e($update_latest['url']) ?>" target="_blank" rel="noopener noreferrer">Änderungen ansehen</a>)</p>
         <?php endif; ?>
+        <?php if ($update_check): ?>
+            <form method="post">
+                <?= csrf_field() ?>
+                <?php if ($update_checked > 0): ?>
+                    <p class="settings-hint">Zuletzt geprüft: <?= e(date('d.m.Y, H:i', $update_checked)) ?> Uhr</p>
+                <?php endif; ?>
+                <button type="submit" name="update_check_now" class="btn btn-outline btn-sm mt-small">Jetzt prüfen</button>
+            </form>
+        <?php endif; ?>
+    </div>
+
+    <div class="settings-section mt-section">
+        <h2>Update per ZIP</h2>
 
         <?php if (!$update_enabled): ?>
             <p class="settings-hint">
