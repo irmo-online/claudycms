@@ -2130,6 +2130,8 @@ patch_test_config($tmp_root, ['update_check_enabled' => true]);
 $cc_update_cache = seed_update_notice($tmp_root, true);
 $cc_dashboard = request('GET', '/admin.php')['body'];
 ok(!str_contains($cc_dashboard, 'update-notice') && !str_contains($cc_dashboard, '1.2.0'), 'Content Creator sieht keinen Update-Hinweis');
+$r = request('POST', '/admin.php?action=update', ['csrf_token' => csrf_from($cc_dashboard), 'update_check_now' => '1']);
+ok(!str_contains($r['body'], 'Geprüft:') && !str_contains($r['body'], 'nicht erreichbar'), 'Content Creator kann keine Prüfung auslösen');
 is_same((string)file_get_contents($tmp_root . '/config/update-check.json'), $cc_update_cache, 'Zwischenspeicher bleibt unangetastet');
 patch_test_config($tmp_root, ['update_check_enabled' => false]);
 @unlink($tmp_root . '/VERSION');
@@ -2740,6 +2742,20 @@ ok(str_contains(request('GET', '/admin.php?action=images')['body'], 'update-noti
 ok(str_contains(request('GET', '/admin.php?action=update')['body'], 'Neueste Version: <strong>1.2.0</strong>'), 'Seite "Update" nennt die neueste Version');
 is_same((string)file_get_contents($tmp_root . '/config/update-check.json'), $update_check_cache, 'frischer Zwischenspeicher: keine Anfrage an GitHub');
 
+// "Jetzt prüfen". Ein Versuch von eben sperrt den Knopf für eine Minute,
+// so kommt der Weg durch Formular und Handler ohne Anfrage an GitHub aus.
+$update_page = request('GET', '/admin.php?action=update')['body'];
+ok(str_contains($update_page, 'name="update_check_now"'), 'Seite "Update" hat den Knopf "Jetzt prüfen"');
+ok(!str_contains($update_page, 'Zuletzt geprüft'), 'ohne bekannten Zeitpunkt steht keiner da');
+$checked_cache = (string)json_encode(['checked_at' => 1_800_000_000, 'tried_at' => time()] + json_decode($update_check_cache, true));
+put($tmp_root . '/config/update-check.json', $checked_cache);
+ok(str_contains(request('GET', '/admin.php?action=update')['body'], 'Zuletzt geprüft: ' . date('d.m.Y', 1_800_000_000)), 'Seite "Update" nennt den Zeitpunkt der letzten Prüfung');
+$r = request('POST', '/admin.php?action=update', ['update_check_now' => '1']);
+ok(str_contains($r['body'], 'Ungültiges Sicherheits-Token'), 'ohne CSRF-Token keine Prüfung');
+$r = request('POST', '/admin.php?action=update', ['csrf_token' => csrf_from($update_page), 'update_check_now' => '1']);
+ok(str_contains($r['body'], 'weniger als eine Minute') && str_contains($r['body'], 'name="update_check_now"'), 'zweiter Klick innerhalb einer Minute wird abgewiesen');
+is_same((string)file_get_contents($tmp_root . '/config/update-check.json'), $checked_cache, 'und fragt GitHub nicht');
+
 seed_update_notice($tmp_root, true);
 $dash = request('GET', '/admin.php')['body'];
 ok(str_contains($dash, 'class="msg error update-notice"') && str_contains($dash, 'Sicherheitsupdate'), 'Sicherheitsupdate wird rot hervorgehoben');
@@ -2756,7 +2772,10 @@ $r = request('POST', '/admin.php?action=settings', [
 ok(str_contains($r['body'], 'Update-Prüfung gespeichert'), 'Schalter lässt sich ausschalten');
 is_same(((static fn (string $f): array => require $f)($tmp_root . '/config/config.php'))['update_check_enabled'] ?? null, false, 'Wert false steht in config.php');
 ok(!str_contains(request('GET', '/admin.php')['body'], 'update-notice'), 'nach dem Ausschalten kein Hinweis mehr');
-ok(!str_contains(request('GET', '/admin.php?action=update')['body'], 'Neueste Version'), 'und keine neueste Version auf der Seite "Update"');
+$update_page = request('GET', '/admin.php?action=update')['body'];
+ok(!str_contains($update_page, 'Neueste Version') && !str_contains($update_page, 'update_check_now'), 'und auf der Seite "Update" weder neueste Version noch Knopf');
+$r = request('POST', '/admin.php?action=update', ['csrf_token' => csrf_from(request('GET', '/admin.php?action=settings')['body']), 'update_check_now' => '1']);
+ok(str_contains($r['body'], 'Die Update-Prüfung ist ausgeschaltet'), 'abgeschickt trotz ausgeschalteter Prüfung: abgewiesen');
 
 $r = request('POST', '/admin.php', ['update_check_enabled' => '1', 'save_update_check_settings' => '1']);
 ok(str_contains($r['body'], 'Ungültiges Sicherheits-Token'), 'ohne CSRF-Token wird nicht gespeichert');

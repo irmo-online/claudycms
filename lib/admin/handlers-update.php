@@ -5,7 +5,7 @@ declare(strict_types=1);
  * POST-Handler für das Update per ZIP-Upload (Tab "Update" unter
  * "Einstellungen").
  *
- * Beide Handler verlangen neben der Admin-Rolle den Schalter
+ * Hochladen und Wiederherstellen verlangen neben der Admin-Rolle den Schalter
  * 'update_upload_enabled' in config/config.php und das aktuelle Passwort.
  * Den Schalter setzt nur, wer per FTP Zugriff hat, ein übernommener
  * Admin-Zugang allein reicht also nicht, um Code einzuspielen.
@@ -52,6 +52,19 @@ function handle_update_upload(): HandlerResult {
         "Update eingespielt: Version {$result['version']} (vorher {$result['old_version']}), {$result['count']} Dateien ersetzt.",
         'update'
     );
+}
+
+// "Jetzt prüfen": fragt nur nach der neuesten Version und ändert keinen Code,
+// deshalb ohne Passwort und ohne den FTP-Schalter.
+function handle_update_check_now(): HandlerResult {
+    $error = guard('settings');
+    if ($error !== null) {
+        return HandlerResult::failure($error, 'update');
+    }
+    $result = cms_update_check_now(load_config(), dirname(__DIR__, 2));
+    return $result['ok']
+        ? HandlerResult::success($result['message'], 'update')
+        : HandlerResult::failure($result['message'], 'update');
 }
 
 function handle_update_restore(): HandlerResult {

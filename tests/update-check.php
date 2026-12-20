@@ -165,6 +165,67 @@ fclose($lock);
 ok($calls === 1, 'läuft schon eine Abfrage, wird nicht doppelt gefragt');
 ok(($latest['version'] ?? '') === '1.2.0', 'stattdessen gilt der alte Stand');
 
+// ─── Jetzt prüfen ───────────────────────────────────────────────────────────
+
+group('Jetzt prüfen');
+
+$root  = make_root('1.1.0');
+$calls = 0;
+cms_update_check_latest($root, fake_fetch(release_json('v1.1.0'), $calls), $t0);
+$r = cms_update_check_now($admin_cfg, $root, fake_fetch(release_json('v1.2.0'), $calls), $t0 + 60);
+ok($calls === 2, 'fragt GitHub, obwohl der Zwischenspeicher noch gilt');
+ok($r['ok'] && str_contains($r['message'], 'Version 1.2.0 ist verfügbar'), 'meldet die neue Version');
+ok((cms_update_check_cached_latest($root)['version'] ?? '') === '1.2.0', 'neue Version steht im Zwischenspeicher');
+ok(cms_update_check_last_checked($root) === $t0 + 60, 'Zeitpunkt der Prüfung wird gespeichert');
+ok(cms_update_notice($admin_cfg, $root, 'admin', fake_fetch(null, $calls), $t0 + 61) !== null && $calls === 2, 'Hinweis erscheint danach ohne weitere Anfrage');
+
+$r = cms_update_check_now($admin_cfg, $root, fake_fetch(release_json('v1.3.0'), $calls), $t0 + 119);
+ok($calls === 2 && !$r['ok'] && str_contains($r['message'], 'weniger als eine Minute'), 'zweiter Klick innerhalb einer Minute fragt nicht');
+cms_update_check_now($admin_cfg, $root, fake_fetch(release_json('v1.2.0'), $calls), $t0 + 120);
+ok($calls === 3, 'nach einer Minute geht es wieder');
+
+$before = cms_update_check_last_checked($root);
+$r = cms_update_check_now($admin_cfg, $root, fake_fetch(null, $calls), $t0 + 300);
+ok(!$r['ok'] && str_contains($r['message'], 'nicht erreichbar'), 'GitHub nicht erreichbar wird gemeldet');
+ok((cms_update_check_cached_latest($root)['version'] ?? '') === '1.2.0', 'das zuletzt bekannte Release bleibt stehen');
+ok(cms_update_check_last_checked($root) === $before, 'ein Fehlversuch zählt nicht als letzte Prüfung');
+$calls = 0;
+cms_update_check_now($admin_cfg, $root, fake_fetch(null, $calls), $t0 + 310);
+ok($calls === 0, 'auch nach einem Fehlversuch gilt die Minute');
+cms_update_check_latest($root, fake_fetch(release_json('v1.2.0'), $calls), $t0 + 300 + CMS_UPDATE_CHECK_RETRY);
+ok($calls === 1, 'die automatische Prüfung versucht es nach einer Stunde wieder');
+
+$root  = make_root('1.1.0');
+$calls = 0;
+cms_update_check_latest($root, fake_fetch(null, $calls), $t0);
+cms_update_check_now($admin_cfg, $root, fake_fetch(null, $calls), $t0 + CMS_UPDATE_CHECK_RETRY - 60);
+cms_update_check_latest($root, fake_fetch(null, $calls), $t0 + CMS_UPDATE_CHECK_RETRY);
+ok($calls === 3, 'ein gescheiterter Klick verschiebt die automatische Prüfung nicht nach hinten');
+
+$root = make_root('1.2.0');
+$r = cms_update_check_now($admin_cfg, $root, fake_fetch(release_json('v1.2.0'), $calls), $t0);
+ok($r['ok'] && str_contains($r['message'], 'Du hast die neueste Version (1.2.0)'), 'aktuelle Installation wird gemeldet');
+$root = make_root('unbekannt');
+$r = cms_update_check_now($admin_cfg, $root, fake_fetch(release_json('v1.2.0'), $calls), $t0);
+ok($r['ok'] && str_contains($r['message'], 'installierte Version ist unbekannt'), 'ohne gültige installierte Version keine falsche Aussage');
+
+$root  = make_root('1.1.0');
+$calls = 0;
+file_put_contents($root . '/' . CMS_UPDATE_CHECK_CACHE, (string)json_encode([
+    'next_check_at' => $t0 + 5000,
+    'latest'        => ['version' => '1.1.0', 'url' => CMS_UPDATE_CHECK_RELEASES_URL, 'security' => false],
+]));
+ok(cms_update_check_last_checked($root) === 0, 'alter Zwischenspeicher: Zeitpunkt ist unbekannt');
+ok((cms_update_check_latest($root, fake_fetch(null, $calls), $t0)['version'] ?? '') === '1.1.0' && $calls === 0, 'alter Zwischenspeicher gilt weiter');
+cms_update_check_now($admin_cfg, $root, fake_fetch(release_json('v1.2.0'), $calls), $t0);
+ok($calls === 1, 'alter Zwischenspeicher sperrt den Knopf nicht');
+cms_update_check_now($admin_cfg, $root, fake_fetch(release_json('v1.2.0'), $calls), $t0 - 5000);
+ok($calls === 2, 'zurückgestellte Serveruhr sperrt den Knopf nicht');
+
+$calls = 0;
+$r = cms_update_check_now(['update_check_enabled' => false], $root, fake_fetch(release_json('v1.2.0'), $calls), $t0 + 9000);
+ok(!$r['ok'] && $calls === 0, 'abgeschaltete Prüfung: keine Anfrage');
+
 // ─── Hinweis ────────────────────────────────────────────────────────────────
 
 group('Hinweis im Admin');
