@@ -1,0 +1,28 @@
+name: Download-Adresse
+
+# Legt die .htaccess für download.claudycms.eu ab. Läuft, wenn sie sich auf
+# main ändert, oder von Hand. Die ZIP selbst lädt release.yml hoch.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/download/**']
+
+permissions:
+  contents: read
+
+concurrency: download-host
+
+jobs:
+  htaccess:
+    # In Forks fehlen die Zugangsdaten.
+    if: github.repository == 'irmo-online/claudycms'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: .htaccess ablegen und prüfen
+        env:
+          DL_FTP_SERVER: ${{ secrets.DOWNLOAD_FTP_SERVER }}
+          DL_FTP_USER: ${{ secrets.DOWNLOAD_FTP_USERNAME }}
+          DL_FTP_PASSWORD: ${{ secrets.DOWNLOAD_FTP_PASSWORD }}
+        run: .github/download/upload-htaccess.sh

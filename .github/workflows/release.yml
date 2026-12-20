@@ -70,10 +70,16 @@ jobs:
             -T claudycms.zip "ftp://${DL_FTP_SERVER}/claudycms.zip"
           # Gegenprobe über die öffentliche Adresse
           sleep 3
-          remote="$(curl --fail --silent --location https://download.claudycms.eu/claudycms.zip | wc -c | tr -d ' ')"
-          local_size="$(wc -c < claudycms.zip | tr -d ' ')"
-          if [ "$remote" != "$local_size" ]; then
-            echo "::error::Download-ZIP stimmt nicht (online $remote Byte, lokal $local_size Byte)"
+          url='https://download.claudycms.eu/claudycms.zip'
+          curl --fail --silent --show-error --location --dump-header headers.txt --output online.zip "$url"
+          if ! cmp --silent claudycms.zip online.zip; then
+            echo "::error::Die ZIP auf download.claudycms.eu ist nicht die aus diesem Release."
             exit 1
           fi
-          echo "download.claudycms.eu/claudycms.zip ist aktuell ($local_size Byte)"
+          # Ohne diesen Header liefern Browser nach dem Release womöglich noch
+          # die alte ZIP aus ihrem Cache, weil die Adresse gleich bleibt.
+          if ! tr -d '\r' < headers.txt | grep -qi '^cache-control:.*no-cache'; then
+            echo "::error::Die ZIP ist aktuell, aber Cache-Control: no-cache fehlt. Bitte den Workflow 'Download-Adresse' starten."
+            exit 1
+          fi
+          echo "download.claudycms.eu/claudycms.zip ist aktuell (${VERSION})"
