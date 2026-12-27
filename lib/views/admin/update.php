@@ -65,6 +65,12 @@ $update_limit   = min(array_filter([CMS_UPDATE_ZIP_MAX_SIZE, admin_ini_bytes('up
                     <label for="update_password">Aktuelles Passwort</label>
                     <input type="password" id="update_password" name="current_password" autocomplete="current-password" required>
                 </div>
+                <?php if (two_factor_required($me)): ?>
+                    <div class="form-group">
+                        <label for="update_code">Code aus der App</label>
+                        <input type="text" id="update_code" name="confirm_code" maxlength="20" autocomplete="one-time-code" spellcheck="false" required>
+                    </div>
+                <?php endif; ?>
                 <button type="submit" name="update_upload" class="btn btn-primary btn-sm">Update einspielen</button>
             </form>
         <?php endif; ?>
@@ -84,6 +90,12 @@ $update_limit   = min(array_filter([CMS_UPDATE_ZIP_MAX_SIZE, admin_ini_bytes('up
                     <label for="restore_password">Aktuelles Passwort</label>
                     <input type="password" id="restore_password" name="current_password" autocomplete="current-password" required>
                 </div>
+                <?php if (two_factor_required($me)): ?>
+                    <div class="form-group">
+                        <label for="restore_code">Code aus der App</label>
+                        <input type="text" id="restore_code" name="confirm_code" maxlength="20" autocomplete="one-time-code" spellcheck="false" required>
+                    </div>
+                <?php endif; ?>
                 <button type="submit" name="update_restore" class="btn btn-outline btn-sm">Sicherung wiederherstellen</button>
             </form>
         </div>

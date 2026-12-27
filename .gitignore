@@ -11,6 +11,9 @@ config/redirects.json
 config/update-backup/
 config/update-tmp-*/
 
+# Protokoll sicherheitsrelevanter Änderungen (Laufzeitdaten, enthält IP-Adressen)
+config/audit.jsonl
+
 # Laufzeitdaten: Zähler für Login- und Kontaktformular-Rate-Limits
 config/ratelimit/
 

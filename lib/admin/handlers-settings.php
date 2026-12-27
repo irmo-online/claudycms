@@ -29,14 +29,30 @@ if (!defined('CMS_ENTRY')) {
 // deckt nur die Anzeige ab, jeder POST-Handler bräuchte ohne eigenen Check
 // nicht einmal die passende action in der URL.
 
+/** Domain aus dem Formular, ohne abschließenden Slash. */
+function posted_site_domain(): string {
+    return rtrim(trim(post_str('site_domain')), '/');
+}
+
+// Die Links in Einladungs- und Reset-Mails zeigen auf die eingetragene Domain.
+// Wer sie umstellt, bekäme deren Token, deshalb braucht nur diese Änderung eine
+// frische Bestätigung, die übrigen Felder nicht.
 function handle_save_website_settings(): HandlerResult {
-    $error = guard('settings') ?? cfg_update(static function (array $cfg): array|string {
+    $error = guard('settings');
+    if ($error !== null) {
+        return HandlerResult::failure($error, 'site');
+    }
+    $old_domain = (string)load_config()['site_domain'];
+    if (posted_site_domain() !== $old_domain) {
+        require_confirmation('Domain ändern', 'site');
+    }
+    $error = cfg_update(static function (array $cfg): array|string {
         $website_error = '';
 
         $site_title = trim(post_str('site_title'));
         $cfg['site_title'] = $site_title !== '' ? $site_title : 'Meine Website';
 
-        $site_domain = rtrim(trim(post_str('site_domain')), '/');
+        $site_domain = posted_site_domain();
         if ($site_domain !== '' && !preg_match('/^https?:\/\/[a-zA-Z0-9.\-]+(:\d+)?$/', $site_domain)) {
             $website_error = 'Ungültige Domain. Erlaubtes Format: https://www.example.com';
         } else {
@@ -59,6 +75,9 @@ function handle_save_website_settings(): HandlerResult {
 
         return $website_error !== '' ? $website_error : $cfg;
     });
+    if ($error === null && posted_site_domain() !== $old_domain) {
+        security_event(AuditEvent::DomainChanged, ($old_domain ?: 'automatisch') . ' → ' . (posted_site_domain() ?: 'automatisch'));
+    }
     return HandlerResult::fromError($error, 'Website-Einstellungen gespeichert.', 'site');
 }
 
@@ -110,11 +129,15 @@ function handle_save_upload_settings(): HandlerResult {
 }
 
 function handle_save_security_settings(): HandlerResult {
-    $error = guard('settings') ?? cfg_update(static function (array $cfg): array {
+    $error = guard_confirmed('settings', 'Anmelde-Grenzen ändern', 'settings') ?? cfg_update(static function (array $cfg): array {
         $cfg['max_login_attempts'] = max(3, min(20, post_int('max_login_attempts', 5)));
         $cfg['login_lockout_time'] = max(60, min(86400, post_int('login_lockout_minutes', 15) * 60));
         return $cfg;
     });
+    if ($error === null) {
+        $cfg = load_config();
+        security_event(AuditEvent::LoginLimitsChanged, $cfg['max_login_attempts'] . ' Versuche, ' . (int)round($cfg['login_lockout_time'] / 60) . ' Minuten Sperre');
+    }
     return HandlerResult::fromError($error, 'Sicherheits-Einstellungen gespeichert.', 'settings');
 }
 
@@ -128,8 +151,20 @@ function handle_save_update_check_settings(): HandlerResult {
     return HandlerResult::fromError($error, 'Update-Prüfung gespeichert.', 'settings');
 }
 
+/** Die Verbindung zum Mailserver, in vergleichbarer Form. */
+function smtp_connection(array $cfg): array {
+    return [
+        (string)($cfg['smtp_host'] ?? ''),
+        (string)($cfg['smtp_user'] ?? ''),
+        (int)($cfg['smtp_port'] ?? 587),
+        (string)($cfg['smtp_secure'] ?? SmtpSecurity::Tls->value),
+    ];
+}
+
 function handle_save_contact_settings(): HandlerResult {
-    $error = guard('settings') ?? cfg_update(static function (array $cfg): array|string {
+    $error   = guard_confirmed('settings', 'Kontaktformular & E-Mail ändern', 'settings');
+    $old_cfg = load_config();
+    $error   = $error ?? cfg_update(static function (array $cfg) use ($old_cfg): array|string {
         $contact_error = '';
 
         $cfg['contact_enabled']  = post_bool('contact_enabled');
@@ -156,10 +191,22 @@ function handle_save_contact_settings(): HandlerResult {
         $smtp_pw = post_str('smtp_pass');
         if ($smtp_pw !== '') {
             $cfg['smtp_pass'] = $smtp_pw;
+        } elseif ($cfg['smtp_host'] !== '' && ($cfg['smtp_pass'] ?? '') !== '' && smtp_connection($cfg) !== smtp_connection($old_cfg)) {
+            // Sonst ginge das gespeicherte Passwort beim nächsten Versand an
+            // einen Server, für den es nie gedacht war, oder unverschlüsselt.
+            $contact_error = 'Bitte gib auch das SMTP-Passwort ein. Das ist nötig, wenn sich Host, Benutzername, Port oder Verschlüsselung ändern.';
         }
 
         return $contact_error !== '' ? $contact_error : $cfg;
     });
+    $cfg = load_config();
+    $smtp_keys = array_flip(['smtp_from_email', 'smtp_from_name', 'smtp_pass']);
+    if ($error === null && (smtp_connection($cfg) !== smtp_connection($old_cfg)
+        || array_intersect_key($cfg, $smtp_keys) != array_intersect_key($old_cfg, $smtp_keys))) {
+        // Über den bisherigen Zugang: ein untergeschobener Mailserver würde
+        // den Hinweis sonst verschlucken.
+        security_event(AuditEvent::SmtpChanged, 'Host: ' . ($cfg['smtp_host'] ?: 'keiner'), null, [], smtp_configured($old_cfg) ? $old_cfg : $cfg);
+    }
     return HandlerResult::fromError($error, 'Kontaktformular- & E-Mail-Einstellungen gespeichert.', 'settings');
 }
 

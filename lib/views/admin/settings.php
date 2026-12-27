@@ -154,6 +154,7 @@ if (!defined('CMS_ENTRY')) {
                         <div class="settings-hint">
                             <?php if (($cfg['smtp_pass'] ?? '') !== ''): ?>
                                 Ein Passwort ist gesetzt. Feld leer lassen, um es unverändert zu übernehmen.
+                                Änderst du Host, Benutzername, Port oder Verschlüsselung, gib es bitte neu ein.
                             <?php else: ?>
                                 Noch kein Passwort gesetzt.
                             <?php endif; ?>

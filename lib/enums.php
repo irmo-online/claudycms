@@ -14,6 +14,7 @@ declare(strict_types=1);
  *   - LogoDisplay    Logo allein oder neben dem Titel
  *   - SmtpSecurity   Verschlüsselung der SMTP-Verbindung
  *   - FontStyle      Stil einer hochgeladenen Schriftdatei
+ *   - AuditEvent     Ereignis im Protokoll des Admins
  *
  * Die Werte sind Produktionsdaten: genau so stehen sie in config/users.json,
  * config/config.php und im Frontmatter der Seiten auf Kundeninstallationen.
@@ -175,6 +176,73 @@ enum SmtpSecurity: string {
             self::Tls   => 'TLS (STARTTLS)',
             self::Ssl   => 'SSL',
             self::Keine => 'Keine',
+        };
+    }
+}
+
+// ─── Protokoll ──────────────────────────────────────────────────────────────
+
+/** Ereignisse in config/audit.jsonl, siehe lib/admin/audit.php. */
+enum AuditEvent: string {
+    case UserInvited         = 'user_invited';
+    case UserActivated       = 'user_activated';
+    case UserDeleted         = 'user_deleted';
+    case UserLocked          = 'user_locked';
+    case UserUnlocked        = 'user_unlocked';
+    case UserLinkSent        = 'user_link_sent';
+    case TokenRenewed        = 'token_renewed';
+    case EmailChanged        = 'email_changed';
+    case PasswordChanged     = 'password_changed';
+    case TwoFactorEnabled    = 'two_factor_enabled';
+    case TwoFactorDisabled   = 'two_factor_disabled';
+    case TwoFactorReset      = 'two_factor_reset';
+    case RecoveryRenewed     = 'recovery_renewed';
+    case SmtpChanged         = 'smtp_changed';
+    case DomainChanged       = 'domain_changed';
+    case LoginLimitsChanged  = 'login_limits_changed';
+    case UpdateInstalled     = 'update_installed';
+    case UpdateRestored      = 'update_restored';
+    case SessionEnded        = 'session_ended';
+    case MailFailed          = 'mail_failed';
+
+    public function label(): string {
+        return match ($this) {
+            self::UserInvited        => 'Nutzer eingeladen',
+            self::UserActivated      => 'Einladung angenommen',
+            self::UserDeleted        => 'Nutzer gelöscht',
+            self::UserLocked         => 'Nutzer gesperrt',
+            self::UserUnlocked       => 'Nutzer entsperrt',
+            self::UserLinkSent       => 'Link zum Festlegen des Passworts angefordert',
+            self::TokenRenewed       => 'MCP-Token neu erzeugt',
+            self::EmailChanged       => 'E-Mail-Adresse geändert',
+            self::PasswordChanged    => 'Passwort geändert',
+            self::TwoFactorEnabled   => 'Zwei-Faktor-Anmeldung eingeschaltet',
+            self::TwoFactorDisabled  => 'Zwei-Faktor-Anmeldung ausgeschaltet',
+            self::TwoFactorReset     => 'Zwei-Faktor-Anmeldung zurückgesetzt',
+            self::RecoveryRenewed    => 'Neue Notfallcodes erzeugt',
+            self::SmtpChanged        => 'Mailversand (SMTP) geändert',
+            self::DomainChanged      => 'Domain geändert',
+            self::LoginLimitsChanged => 'Anmelde-Grenzen geändert',
+            self::UpdateInstalled    => 'Update eingespielt',
+            self::UpdateRestored     => 'Sicherung wiederhergestellt',
+            self::SessionEnded       => 'Sitzung beendet',
+            self::MailFailed         => 'Info-Mail nicht verschickt',
+        };
+    }
+
+    /**
+     * Ob alle Admins eine Info-Mail bekommen. Das Protokoll allein reicht bei
+     * diesen Ereignissen nicht: über sie ließe sich ein Zugang dauerhaft
+     * übernehmen, und niemand schaut täglich hinein.
+     */
+    public function notifies(): bool {
+        return match ($this) {
+            self::UserInvited, self::UserDeleted,
+            self::EmailChanged, self::PasswordChanged,
+            self::TwoFactorDisabled, self::TwoFactorReset,
+            self::SmtpChanged, self::DomainChanged,
+            self::UpdateInstalled, self::UpdateRestored => true,
+            default => false,
         };
     }
 }

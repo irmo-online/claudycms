@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Mailversand aus admin.php: Einladungen, Passwort-Reset und
- * Update-Benachrichtigungen, alle über den konfigurierten SMTP-Zugang.
+ * Sicherheitshinweise, alle über den konfigurierten SMTP-Zugang.
  *
  * Braucht SITE_URL, SITE_DOMAIN und load_config() aus admin.php sowie
  * create_user_token() aus lib/admin/auth.php, alles erst zur Laufzeit.
@@ -13,17 +13,26 @@ if (!defined('CMS_ENTRY')) {
     exit('Forbidden');
 }
 
+/** Ist der Mailversand vollständig eingerichtet? */
+function smtp_configured(array $cfg): bool {
+    return !empty($cfg['smtp_host']) && !empty($cfg['smtp_user']) && !empty($cfg['smtp_pass']) && !empty($cfg['smtp_from_email']);
+}
+
 /**
  * Sendet eine E-Mail über den konfigurierten SMTP-Zugang an eine beliebige
- * Adresse — gleicher PHPMailer-Aufbau wie send_contact_email() in index.php,
+ * Adresse oder mehrere — gleicher PHPMailer-Aufbau wie send_contact_email() in index.php,
  * aber ohne addReplyTo: der Absender ist immer die eigene smtp_from_email.
  *
  * Schlägt der Versand fehl (SMTP nicht konfiguriert/nicht erreichbar), gibt
  * die Funktion false zurück, statt einen Fatal Error zu werfen — der Aufrufer
  * entscheidet dann fail-closed weiter.
+ *
+ * @param string|list<string> $to_email
+ * @param int|null            $timeout  Sekunden bis zum Abbruch, null für den
+ *                                      Standard von PHPMailer
  */
-function send_user_email(array $cfg, string $to_email, string $subject, string $body): bool {
-    if (empty($cfg['smtp_host']) || empty($cfg['smtp_user']) || empty($cfg['smtp_pass']) || empty($cfg['smtp_from_email'])) {
+function send_user_email(array $cfg, string|array $to_email, string $subject, string $body, ?int $timeout = null): bool {
+    if (!smtp_configured($cfg)) {
         return false;
     }
     require_once dirname(__DIR__) . '/phpmailer/Exception.php';
@@ -40,9 +49,19 @@ function send_user_email(array $cfg, string $to_email, string $subject, string $
         $mail->SMTPSecure = $cfg['smtp_secure'];
         $mail->Port       = (int)$cfg['smtp_port'];
         $mail->CharSet    = 'UTF-8';
+        if ($timeout !== null) {
+            $mail->Timeout = $timeout;
+        }
 
         $mail->setFrom($cfg['smtp_from_email'], $cfg['smtp_from_name']);
-        $mail->addAddress($to_email);
+        if (is_string($to_email)) {
+            $mail->addAddress($to_email);
+        } else {
+            // Blindkopie, damit die Empfänger ihre Adressen nicht gegenseitig sehen.
+            foreach ($to_email as $address) {
+                $mail->addBCC($address);
+            }
+        }
 
         $mail->Subject = $subject;
         $mail->Body    = $body;

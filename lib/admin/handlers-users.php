@@ -25,31 +25,33 @@ function handle_save_profile(): HandlerResult {
     }
 
     $me = current_user();
-    $cur_pw = post_str('current_password');
-
-    // E-Mail ändern (optional) — verlangt wie das Passwort-Ändern unten
-    // das aktuelle Passwort zur Bestätigung.
     $new_email = trim(post_str('profile_email'));
     $email_changed = $new_email !== '' && strtolower($new_email) !== strtolower($me['email']);
-    if ($email_changed) {
-        if (!password_verify($cur_pw, (string)($me['password_hash'] ?? ''))) {
-            return HandlerResult::failure('Aktuelles Passwort ist falsch.', 'profile');
+    $new_pw = post_str('new_password');
+
+    // Beide Änderungen verlangen das aktuelle Passwort zur Bestätigung.
+    if ($email_changed || $new_pw !== '') {
+        $error = verify_current_password($me);
+        if ($error !== null) {
+            return HandlerResult::failure($error, 'profile');
         }
+    }
+
+    // E-Mail ändern (optional). Der Hinweis geht auch an die alte Adresse,
+    // sonst bliebe eine fremde Änderung für den Nutzer unsichtbar.
+    if ($email_changed) {
         $email_result = cms_update_user_email($me['id'], $new_email);
         if (!$email_result['ok']) {
             return HandlerResult::failure($email_result['error'], 'profile');
         }
+        security_event(AuditEvent::EmailChanged, $me['email'] . ' → ' . $new_email, $me, [$me['email']]);
     }
 
     // Passwort ändern (optional) — identische Regeln wie im vollen
     // Einstellungen-Formular.
-    $new_pw = post_str('new_password');
     $password_changed = false;
     if ($new_pw !== '') {
         $new_pw2 = post_str('new_password_confirm');
-        if (!password_verify($cur_pw, (string)($me['password_hash'] ?? ''))) {
-            return HandlerResult::failure('Aktuelles Passwort ist falsch.', 'profile');
-        }
         if ($new_pw !== $new_pw2) {
             return HandlerResult::failure('Neues Passwort und Bestätigung stimmen nicht überein.', 'profile');
         }
@@ -60,6 +62,7 @@ function handle_save_profile(): HandlerResult {
             return HandlerResult::failure('Passwort konnte nicht gespeichert werden.', 'profile');
         }
         $password_changed = true;
+        security_event(AuditEvent::PasswordChanged, '', null, [$email_changed ? $new_email : $me['email']]);
     }
 
     if (!$email_changed && !$password_changed) {
@@ -72,9 +75,11 @@ function handle_save_profile(): HandlerResult {
 // Nutzer für sich selbst, unabhängig von der Rolle. Anders als
 // regenerate_user_token unten (nur admin, für beliebige Nutzer) kein
 // Rollen-Recht nötig: hier kann niemand einen fremden Token treffen,
-// user_id kommt nicht aus dem Formular, sondern aus current_user().
+// user_id kommt nicht aus dem Formular, sondern aus current_user(). Eine
+// Bestätigung braucht es trotzdem: der Token überlebt die Sitzung und wäre
+// für jemanden an einer fremden Sitzung ein bleibender Zugang.
 function handle_regenerate_own_token(): HandlerResult {
-    $error = guard(null);
+    $error = guard_confirmed(null, 'MCP-Token erzeugen', 'profile');
     if ($error !== null) {
         return HandlerResult::failure($error, 'profile');
     }
@@ -83,6 +88,7 @@ function handle_regenerate_own_token(): HandlerResult {
     if ($new_token === null) {
         return HandlerResult::failure('Token konnte nicht erzeugt werden.', 'profile');
     }
+    security_event(AuditEvent::TokenRenewed, $me['email']);
     return HandlerResult::success(
         'Neuer MCP-Token: ' . rtrim(SITE_URL, '/') . '/mcp.php/' . $new_token
             . ' — jetzt kopieren, er wird nicht erneut angezeigt.',
@@ -143,13 +149,14 @@ function handle_delete_avatar(): HandlerResult {
 
 // ─── Tab "Benutzer": Einladen, Sperren/Entsperren, Löschen, Token ─
 //
-// Jeder Handler prüft die Rolle 'users' über guard() selbst —
+// Jeder Handler prüft die Rolle 'users' über guard_confirmed() selbst —
 // nicht nur der zentrale $action==='users'-Check in admin.php, weil diese
 // POST-Ziele wie die anderen Aktions-Handler ohne ?action=users in der URL
-// auskommen (das Formular postet auf admin.php).
+// auskommen (das Formular postet auf admin.php). Alle verlangen eine frische
+// Bestätigung: über jeden von ihnen ließe sich ein Zugang verteilen oder nehmen.
 
 function handle_invite_user(): HandlerResult {
-    $error = guard('users');
+    $error = guard_confirmed('users', 'Nutzer einladen', 'users');
     if ($error !== null) {
         return HandlerResult::failure($error, 'users');
     }
@@ -157,6 +164,7 @@ function handle_invite_user(): HandlerResult {
     if (!$result['ok']) {
         return HandlerResult::failure($result['error'], 'users');
     }
+    security_event(AuditEvent::UserInvited, $result['user']['email'] . ', ' . Role::from($result['user']['role'])->label());
     return HandlerResult::success(
         $result['mail_sent']
             ? 'Nutzer angelegt. Einladungs-Mail verschickt.'
@@ -170,7 +178,7 @@ function handle_invite_user(): HandlerResult {
 // denselben Link, nur der Button-Text im Tab unterscheidet sich je nachdem,
 // ob der Nutzer schon ein Passwort hat.
 function handle_send_user_token(): HandlerResult {
-    $error = guard('users');
+    $error = guard_confirmed('users', 'Link zum Festlegen des Passworts senden', 'users');
     if ($error !== null) {
         return HandlerResult::failure($error, 'users');
     }
@@ -178,6 +186,7 @@ function handle_send_user_token(): HandlerResult {
     if ($target === null) {
         return HandlerResult::failure('Nutzer nicht gefunden.', 'users');
     }
+    security_event(AuditEvent::UserLinkSent, $target['email']);
     return send_invite_mail($target)
         ? HandlerResult::success('Link an ' . $target['email'] . ' verschickt.', 'users')
         : HandlerResult::failure('E-Mail-Versand ist aktuell nicht möglich. Bitte versuch es später erneut.', 'users');
@@ -189,7 +198,7 @@ function handle_send_user_token(): HandlerResult {
 // weiter. Es wird nur der Hash gespeichert (lib/users.php), der Klartext ist
 // nach dieser einen Anzeige nicht wiederherstellbar.
 function handle_regenerate_user_token(): HandlerResult {
-    $error = guard('users');
+    $error = guard_confirmed('users', 'MCP-Token eines Nutzers erzeugen', 'users');
     if ($error !== null) {
         return HandlerResult::failure($error, 'users');
     }
@@ -198,6 +207,7 @@ function handle_regenerate_user_token(): HandlerResult {
     if ($new_token === null) {
         return HandlerResult::failure('Token konnte nicht erzeugt werden.', 'users');
     }
+    security_event(AuditEvent::TokenRenewed, $target['email']);
     return HandlerResult::success(
         'Neuer MCP-Token für ' . $target['email'] . ': '
             . rtrim(SITE_URL, '/') . '/mcp.php/' . $new_token
@@ -209,14 +219,20 @@ function handle_regenerate_user_token(): HandlerResult {
 // Sperren/Entsperren — cms_set_user_status() verweigert das Sperren des
 // letzten Admin-Accounts selbst, hier keine doppelte Prüfung nötig.
 function handle_toggle_user_status(): HandlerResult {
-    $error = guard('users');
+    $error = guard_confirmed('users', 'Nutzer sperren oder entsperren', 'users');
     if ($error !== null) {
         return HandlerResult::failure($error, 'users');
     }
+    $target = cms_find_user_by_id(post_str('user_id'));
     $result = cms_set_user_status(post_str('user_id'), post_str('new_status'));
-    return $result['ok']
-        ? HandlerResult::success('Status geändert.', 'users')
-        : HandlerResult::failure($result['error'], 'users');
+    if (!$result['ok']) {
+        return HandlerResult::failure($result['error'], 'users');
+    }
+    security_event(
+        post_str('new_status') === UserStatus::Gesperrt->value ? AuditEvent::UserLocked : AuditEvent::UserUnlocked,
+        (string)($target['email'] ?? '')
+    );
+    return HandlerResult::success('Status geändert.', 'users');
 }
 
 // Löschen — cms_delete_user() verweigert das Löschen des letzten
@@ -224,7 +240,7 @@ function handle_toggle_user_status(): HandlerResult {
 // lib/users.php, weil api.php und mcp.php die Nutzerverwaltung ohne
 // lib/avatars.php einbinden.
 function handle_delete_user(): HandlerResult {
-    $error = guard('users');
+    $error = guard_confirmed('users', 'Nutzer löschen', 'users');
     if ($error !== null) {
         return HandlerResult::failure($error, 'users');
     }
@@ -235,5 +251,6 @@ function handle_delete_user(): HandlerResult {
         return HandlerResult::failure($result['error'], 'users');
     }
     cms_avatar_delete((string)($target['avatar'] ?? ''));
+    security_event(AuditEvent::UserDeleted, (string)($target['email'] ?? ''));
     return HandlerResult::success('Nutzer gelöscht.', 'users');
 }
