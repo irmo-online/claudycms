@@ -540,6 +540,19 @@ function account_rate_limit_file(string $tmp_root, string $email): string {
 register_shutdown_function('stop_server');
 register_shutdown_function(static function () use (&$tmp_root) { cleanup($tmp_root); });
 
+/**
+ * Bestätigt die laufende Admin-Sitzung, damit geschützte Aktionen danach ohne
+ * Zwischenseite laufen. Nimmt dafür eine geschützte Aktion ohne Wirkung.
+ */
+function confirm_session(string $password): void {
+    request('POST', '/admin.php', [
+        'csrf_token'            => csrf_from(request('GET', '/admin.php?action=users')['body']),
+        'user_id'               => 'gibt-es-nicht',
+        'regenerate_user_token' => '1',
+        'confirm_password'      => $password,
+    ]);
+}
+
 $dead_smtp_port = free_port(); // niemand hört hier zu — send_admin_email() muss daran scheitern, siehe Dateikopf
 
 build_webroot($repo_root, $tmp_root, $password, $dead_smtp_port);
@@ -1122,6 +1135,7 @@ group('Einstellungen: SMTP-Verschlüsselung (alle drei Werte, Unbekanntes fällt
 // weg vom absichtlich toten Port aus build_webroot(). Die Mail-Tests weiter
 // unten verlassen sich auf diesen toten Port, deshalb wird die Config danach
 // wieder exakt zurückgeschrieben.
+confirm_session($password);
 $config_before_smtp = (string) file_get_contents($tmp_root . '/config/config.php');
 $smtp_csrf = csrf_from(request('GET', '/admin.php?action=settings')['body']);
 foreach (['ssl' => 'ssl', '' => '', 'tls' => 'tls', 'quatsch' => 'tls'] as $sent => $expected) {
@@ -1134,6 +1148,7 @@ foreach (['ssl' => 'ssl', '' => '', 'tls' => 'tls', 'quatsch' => 'tls'] as $sent
         'smtp_user'             => 'user',
         'smtp_port'             => '587',
         'smtp_secure'           => $sent,
+        'smtp_pass'             => 'pass',
         'save_contact_settings' => '1',
     ]);
     ok(str_contains($r['body'], 'E-Mail-Einstellungen gespeichert'), "smtp_secure '{$sent}' speichert ohne Fehler");
@@ -2011,6 +2026,7 @@ $old_profile_hash = $profile_creator['mcp_token_hash'];
 $r = request('POST', '/admin.php', [
     'csrf_token'           => csrf_from($profile_page3),
     'regenerate_own_token' => '1',
+    'confirm_password'     => 'neues-profil-passwort-1',
 ]);
 ok(str_contains($r['body'], 'Neuer MCP-Token: '), 'Regenerieren des eigenen Tokens meldet Erfolg mit Link');
 ok(preg_match('#/mcp\.php/([0-9a-f]{64})#', $r['body']) === 1, 'Antwort enthält einen 32-Byte-Hex-Token als Link');
@@ -2615,6 +2631,7 @@ ok(
 );
 ok(!password_verify($password, user_password_hash($tmp_root, 'admin@example.test')), 'altes Passwort greift nicht mehr');
 $password = 'neues-settings-passwort-1'; // ab hier die aktuell gültige Wahrheit für alle folgenden Tests
+confirm_session($password); // das neue Passwort hat die alte Bestätigung beendet
 
 group('Website & SEO: robots.txt (Reiter "SEO")');
 // Ein eigener Handler (save_seo_settings) auf einer eigenen
@@ -3359,6 +3376,7 @@ function tf_send_code(string $code, array $extra = [], string $path = '/admin.ph
 }
 
 tf_login($new_password, 'admin@example.test');
+confirm_session($new_password);
 $session_admin = $cookie;
 $admin_page    = request('GET', '/admin.php?action=users')['body'];
 ok(!str_contains($admin_page, '2FA'), 'ohne Einrichtung keine Kennzeichnung im Tab "Benutzer"');
@@ -3714,6 +3732,314 @@ ok(str_contains($np_form, 'name="file_name" value=""'), 'frische Maske: Dateinam
 
 @unlink($tmp_root . '/content/np-ordner/np-seite.md');
 @rmdir($tmp_root . '/content/np-ordner');
+
+// ── Bestätigung kritischer Aktionen, Protokoll, Info-Mails ──
+//
+// Läuft über zwei Admins: "zweiter" führt aus, der erste bekommt die Info-Mails.
+// Die Mails nimmt tests/helpers/fake-smtp.php entgegen, zwei Instanzen davon
+// zeigen, über welchen Mailserver ein Hinweis läuft.
+
+group('Bestätigung: ohne Passwort läuft keine geschützte Aktion');
+
+/** Startet einen Test-Mailserver. @return array{port: int, file: string, process: resource} */
+function smtp_start(string $repo_root, string $tmp_root, string $name): array {
+    $port = free_port();
+    $file = $tmp_root . '/mails-' . $name . '.jsonl';
+    $process = proc_open([PHP_BINARY, $repo_root . '/tests/helpers/fake-smtp.php', (string) $port, $file], [], $pipes);
+    register_shutdown_function(static function () use ($process): void {
+        if (is_resource($process)) {
+            proc_terminate($process);
+        }
+    });
+    for ($i = 0; $i < 100 && !($probe = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.2)); $i++) {
+        usleep(20000);
+    }
+    if ($probe) {
+        fclose($probe);
+    }
+    return ['port' => $port, 'file' => $file, 'process' => $process];
+}
+
+/** Holt die bisher angekommenen Mails ab, Text schon dekodiert. @return list<array{to: list<string>, text: string}> */
+function smtp_mails(array $smtp): array {
+    $mails = [];
+    foreach (@file($smtp['file']) ?: [] as $line) {
+        $mail = json_decode($line, true);
+        [$head, $body] = explode("\r\n\r\n", $mail['data'], 2);
+        $body = match (true) {
+            stripos($head, 'Encoding: base64') !== false           => (string) base64_decode($body),
+            stripos($head, 'Encoding: quoted-printable') !== false => quoted_printable_decode($body),
+            default => $body,
+        };
+        sort($mail['to']);
+        $mails[] = ['to' => $mail['to'], 'text' => $head . "\n\n" . $body];
+    }
+    @unlink($smtp['file']);
+    return $mails;
+}
+
+/** Protokolleinträge, älteste zuerst, je als "ereignis|wer|detail". @return list<string> */
+function audit_entries(string $tmp_root): array {
+    return array_map(static function (string $line): string {
+        $entry = json_decode($line, true);
+        return $entry['event'] . '|' . $entry['who'] . '|' . $entry['detail'];
+    }, @file($tmp_root . '/config/audit.jsonl', FILE_IGNORE_NEW_LINES) ?: []);
+}
+
+/** Holt ein frisches CSRF-Token und schickt das Formular als angemeldeter Nutzer. */
+function act(array $fields): array {
+    return request('POST', '/admin.php', $fields + ['csrf_token' => csrf_from(request('GET', '/admin.php?action=profile')['body'])]);
+}
+
+$smtp_old = smtp_start($repo_root, $tmp_root, 'alt');
+$smtp_new = smtp_start($repo_root, $tmp_root, 'neu');
+$is_confirm_page = static fn(array $r): bool => str_contains($r['body'], 'name="confirm_password"');
+$cfg_snapshot = (string) file_get_contents($tmp_root . '/config/config.php');
+patch_test_config($tmp_root, ['smtp_port' => $smtp_old['port'], 'site_domain' => '']);
+
+cms_users_cache_clear();
+$cf_password = 'bestaetigung-passwort-1';
+foreach (['zweiter@example.test' => 'admin', 'opfer@example.test' => 'content_creator'] as $cf_email => $cf_role) {
+    cms_create_user($cf_email, $cf_role);
+    cms_set_user_password(find_test_user($tmp_root, $cf_email)['id'], cms_hash_password($cf_password));
+}
+$cf_id     = find_test_user($tmp_root, 'zweiter@example.test')['id'];
+$victim_id = find_test_user($tmp_root, 'opfer@example.test')['id'];
+$cf_admins = ['admin@example.test', 'zweiter@example.test'];
+tf_login($cf_password, 'zweiter@example.test');
+
+$cf_smtp_form = [
+    'contact_to_email' => 'admin@example.test', 'smtp_from_email' => 'admin@example.test', 'smtp_from_name' => 'Test Admin',
+    'smtp_host' => 'mail.boese.test', 'smtp_user' => 'user', 'smtp_port' => '587', 'smtp_secure' => '',
+];
+$cf_actions = [
+    'invite_user'            => ['invite_email' => 'fremd@example.test', 'invite_role' => 'admin'],
+    'send_user_token'        => ['user_id' => $victim_id],
+    'regenerate_user_token'  => ['user_id' => $victim_id],
+    'regenerate_own_token'   => [],
+    'toggle_user_status'     => ['user_id' => $victim_id, 'new_status' => 'gesperrt'],
+    'delete_user'            => ['user_id' => $victim_id],
+    'two_factor_reset_user'  => ['user_id' => $victim_id],
+    'save_security_settings' => ['max_login_attempts' => '20', 'login_lockout_minutes' => '1'],
+    'save_contact_settings'  => $cf_smtp_form + ['smtp_pass' => 'neu'],
+    'save_website_settings'  => ['site_title' => 'Testseite', 'site_domain' => 'https://boese.test', 'default_slug' => 'home'],
+];
+$state_files = static fn(): array => [
+    file_get_contents($tmp_root . '/config/config.php'),
+    file_get_contents($tmp_root . '/config/users.json'),
+    audit_entries($tmp_root),
+];
+$cf_before = $state_files();
+foreach ($cf_actions as $cf_key => $cf_fields) {
+    $r = act($cf_fields + [$cf_key => '1']);
+    ok($is_confirm_page($r) && $state_files() === $cf_before, $cf_key . ' fragt nach dem Passwort und ändert nichts');
+}
+ok(!str_contains($r['body'], 'name="confirm_code"'), 'ohne Zwei-Faktor-Anmeldung fehlt das Codefeld');
+is_same(smtp_mails($smtp_old), [], 'und keine Mail geht raus');
+$r = act(['save_website_settings' => '1', 'site_title' => 'Testseite', 'site_domain' => '', 'default_slug' => 'home']);
+ok(str_contains($r['body'], 'Website-Einstellungen gespeichert'), 'Website-Einstellungen ohne neue Domain brauchen keine Bestätigung');
+
+$r = request('POST', '/admin.php', ['csrf_token' => 'falsch', 'confirm_password' => $cf_password, 'invite_user' => '1'] + $cf_actions['invite_user']);
+ok(!$is_confirm_page($r) && str_contains($r['body'], 'Ungültiges Sicherheits-Token'), 'ein falsches CSRF-Token kommt nicht bis zur Passwortabfrage');
+
+group('Bestätigung: richtiges Passwort, Frist, Passwortwechsel');
+
+$r = act(['invite_email' => '"><b>x</b>@example.test', 'invite_role' => 'admin', 'invite_user' => '1']);
+ok(str_contains($r['body'], 'value="&quot;&gt;&lt;b&gt;x&lt;/b&gt;@example.test"'), 'mitgeführte Eingaben sind maskiert');
+$r = act($cf_actions['invite_user'] + ['invite_user' => '1', 'confirm_password' => 'falsch']);
+ok($is_confirm_page($r) && str_contains($r['body'], 'Aktuelles Passwort ist falsch') && find_test_user($tmp_root, 'fremd@example.test') === null, 'falsches Passwort: die Abfrage kommt wieder, kein Nutzer angelegt');
+ok(!str_contains($r['body'], 'value="falsch"'), 'das eingegebene Passwort steht nicht in der Seite');
+
+// Die Zwischenseite so abschicken, wie der Browser es täte: nur ihre Felder.
+preg_match_all('/<input type="hidden" name="([^"]+)" value="([^"]*)"/', $r['body'], $m);
+$cf_form = array_combine($m[1], array_map('html_entity_decode', $m[2]));
+$r = request('POST', '/admin.php', $cf_form + ['confirm_password' => $cf_password]);
+ok(find_test_user($tmp_root, 'fremd@example.test') !== null, 'mit richtigem Passwort läuft die angehaltene Aktion mit ihren Eingaben weiter');
+$r = act(['user_id' => $victim_id, 'new_status' => 'gesperrt', 'toggle_user_status' => '1']);
+ok(str_contains($r['body'], 'Status geändert'), 'danach fragt die nächste Aktion nicht noch einmal');
+act(['user_id' => $victim_id, 'new_status' => 'aktiv', 'toggle_user_status' => '1']);
+
+$admin_php = (string) file_get_contents($tmp_root . '/admin.php');
+put($tmp_root . '/admin.php', str_replace("define('CMS_ENTRY', true);", "define('CMS_ENTRY', true);\ndefine('ADMIN_CONFIRM_TIME', 1);", $admin_php));
+sleep(1);
+ok($is_confirm_page(act(['user_id' => $victim_id, 'new_status' => 'gesperrt', 'toggle_user_status' => '1'])), 'nach Ablauf der Frist kommt die Abfrage wieder');
+put($tmp_root . '/admin.php', $admin_php);
+ok(!$is_confirm_page(act(['user_id' => 'gibt-es-nicht', 'delete_user' => '1'])), 'Gegenprobe: mit der normalen Frist gilt sie noch');
+smtp_mails($smtp_old);
+$cf_password_old = $cf_password;
+$cf_password     = 'bestaetigung-passwort-2';
+$r = act(['save_profile' => '1', 'profile_email' => '', 'current_password' => $cf_password_old, 'new_password' => $cf_password, 'new_password_confirm' => $cf_password]);
+ok(str_contains($r['body'], 'Profil aktualisiert'), 'eigenes Passwort geändert');
+ok($is_confirm_page(act(['user_id' => $victim_id, 'delete_user' => '1'])), 'ein neues Passwort beendet die laufende Bestätigung');
+$cf_mails = smtp_mails($smtp_old);
+is_same(array_column($cf_mails, 'to'), [$cf_admins], 'über das neue Passwort bekommen alle aktiven Admins genau eine Mail');
+ok(str_contains($cf_mails[0]['text'], 'Passwort geändert') && str_contains($cf_mails[0]['text'], 'Wer: zweiter@example.test'), 'sie nennt Ereignis und Auslöser');
+ok(!str_contains($cf_mails[0]['text'], 'To: admin@example.test'), 'und zeigt die übrigen Empfänger nicht');
+
+group('Bestätigung: Rate-Schutz in der laufenden Sitzung');
+
+$cf_max   = (int)(static fn(string $f): array => require $f)($tmp_root . '/config/config.php')['max_login_attempts'];
+$cf_guess = [
+    ['user_id' => $victim_id, 'delete_user' => '1', 'confirm_password' => 'geraten'],
+    ['save_profile' => '1', 'new_password' => 'xxxxxxxxxxxxx', 'new_password_confirm' => 'xxxxxxxxxxxxx', 'current_password' => 'geraten'],
+    ['two_factor_disable' => '1', 'current_password' => 'geraten'],
+];
+for ($i = 0; $i < $cf_max + 2; $i++) {
+    act(['user_id' => $victim_id, 'delete_user' => '1', 'confirm_password' => '']);
+}
+ok(str_contains(request('GET', '/admin.php')['body'], 'Seiten ('), 'ein leeres Feld zählt nicht als Versuch');
+for ($i = 0; $i < $cf_max - 1; $i++) {
+    act($cf_guess[$i % 3]);
+}
+ok(str_contains(request('GET', '/admin.php')['body'], 'Seiten ('), 'vor der Grenze läuft die Sitzung weiter');
+$cf_cookie = $cookie;
+$r = act($cf_guess[0]);
+is_same([$r['status'], $r['location']], [303, 'admin.php?session=ended'], 'die Grenze gilt über alle Formulare zusammen und beendet die Sitzung');
+$cookie = $cf_cookie;
+$r = request('GET', '/admin.php?session=ended');
+ok(str_contains($r['body'], 'name="admin_password"') && str_contains($r['body'], 'Zu viele falsche Eingaben'), 'die alte Sitzung ist weg, die Anmeldung erklärt warum');
+$r = request('POST', '/admin.php', ['csrf_token' => csrf_from($r['body']), 'admin_email' => 'zweiter@example.test', 'admin_password' => $cf_password]);
+is_same($r['status'], 302, 'von dort klappt die neue Anmeldung gleich beim ersten Mal');
+ok(in_array('session_ended|zweiter@example.test|Zu viele falsche Eingaben', audit_entries($tmp_root), true), 'das Ende der Sitzung steht im Protokoll');
+ok(find_test_user($tmp_root, 'opfer@example.test') !== null, 'gelöscht wurde dabei nichts');
+
+group('Mailserver ändern: SMTP-Passwort und Hinweis über den alten Server');
+
+smtp_mails($smtp_old);
+confirm_session($cf_password);
+$cf_before = (string) file_get_contents($tmp_root . '/config/config.php');
+foreach ([['smtp_host' => 'mail.boese.test'], ['smtp_host' => '127.0.0.1', 'smtp_user' => 'anderer'], ['smtp_host' => '127.0.0.1', 'smtp_secure' => 'tls']] as $cf_change) {
+    $r = act(['save_contact_settings' => '1'] + $cf_change + $cf_smtp_form);
+    ok(
+        str_contains($r['body'], 'Bitte gib auch das SMTP-Passwort ein') && (string) file_get_contents($tmp_root . '/config/config.php') === $cf_before,
+        'neu: ' . array_key_last($cf_change) . ', ohne SMTP-Passwort wird nichts gespeichert'
+    );
+}
+// Umweg über einen leeren Host: das Passwort bleibt gespeichert, der neue Host braucht es trotzdem.
+act(['save_contact_settings' => '1', 'smtp_host' => ''] + $cf_smtp_form);
+$r = act(['save_contact_settings' => '1'] + $cf_smtp_form);
+ok(str_contains($r['body'], 'Bitte gib auch das SMTP-Passwort ein'), 'auch der Umweg über einen leeren Host hilft nicht');
+put($tmp_root . '/config/config.php', $cf_before);
+smtp_mails($smtp_old);
+$r = act(['save_contact_settings' => '1', 'smtp_pass' => 'neues-smtp-passwort'] + $cf_smtp_form);
+ok(str_contains($r['body'], 'E-Mail-Einstellungen gespeichert'), 'mit SMTP-Passwort wird der neue Server gespeichert');
+$cf_mails = smtp_mails($smtp_old);
+is_same(array_column($cf_mails, 'to'), [$cf_admins], 'der Hinweis geht über den alten Server an alle Admins');
+ok(str_contains($cf_mails[0]['text'], 'mail.boese.test') && !str_contains($cf_mails[0]['text'], 'neues-smtp-passwort'), 'er nennt den neuen Host, nicht das Passwort');
+put($tmp_root . '/config/config.php', $cf_before);
+$r = act(['save_contact_settings' => '1', 'contact_to_email' => 'admin@example.test', 'smtp_from_email' => 'admin@example.test', 'smtp_from_name' => 'Test Admin', 'smtp_host' => '', 'smtp_pass' => ''] + $cf_smtp_form);
+is_same(count(smtp_mails($smtp_old)), 1, 'auch das Abschalten des Mailversands meldet noch der alte Server');
+put($tmp_root . '/config/config.php', $cf_before);
+
+group('Info-Mails und Protokoll');
+
+patch_test_config($tmp_root, ['smtp_port' => $smtp_new['port']]);
+$cf_expect = [
+    ['invite_user', ['invite_email' => 'neu@example.test', 'invite_role' => 'content_creator'], 'Nutzer eingeladen', 'user_invited|zweiter@example.test|neu@example.test, Content Creator'],
+    ['save_website_settings', ['site_title' => 'Testseite', 'site_domain' => 'https://www.example.test', 'default_slug' => 'home'], 'Domain geändert', 'domain_changed|zweiter@example.test|automatisch → https://www.example.test'],
+    ['delete_user', ['user_id' => $victim_id], 'Nutzer gelöscht', 'user_deleted|zweiter@example.test|opfer@example.test'],
+];
+foreach ($cf_expect as [$cf_key, $cf_fields, $cf_label, $cf_entry]) {
+    act($cf_fields + [$cf_key => '1']);
+    $cf_mails = array_values(array_filter(smtp_mails($smtp_new), static fn(array $mail): bool => str_contains($mail['text'], 'Was: ' . $cf_label)));
+    is_same(array_column($cf_mails, 'to'), [$cf_admins], '"' . $cf_label . '" geht an alle Admins');
+    $cf_log = audit_entries($tmp_root);
+    is_same(end($cf_log), $cf_entry, 'und steht im Protokoll');
+}
+act(['user_id' => $cf_id, 'regenerate_user_token' => '1']);
+act(['save_security_settings' => '1', 'max_login_attempts' => (string) $cf_max, 'login_lockout_minutes' => '15']);
+is_same(smtp_mails($smtp_new), [], 'Token und Anmelde-Grenzen stehen nur im Protokoll');
+is_same(array_slice(audit_entries($tmp_root), -2), ['token_renewed|zweiter@example.test|zweiter@example.test', "login_limits_changed|zweiter@example.test|{$cf_max} Versuche, 15 Minuten Sperre"], 'dort stehen sie');
+
+$r = act(['save_profile' => '1', 'profile_email' => 'zweiter-neu@example.test', 'current_password' => $cf_password]);
+is_same(array_column(smtp_mails($smtp_new), 'to'), [['admin@example.test', 'zweiter-neu@example.test', 'zweiter@example.test']], 'eine neue E-Mail-Adresse erfährt auch die alte Adresse');
+
+patch_test_config($tmp_root, ['smtp_port' => $dead_smtp_port]);
+$r = act(['user_id' => find_test_user($tmp_root, 'neu@example.test')['id'], 'delete_user' => '1']);
+ok(str_contains($r['body'], 'Nutzer gelöscht'), 'ein toter Mailserver hält die Aktion nicht auf');
+is_same(array_slice(audit_entries($tmp_root), -2), ['user_deleted|zweiter-neu@example.test|neu@example.test', 'mail_failed|zweiter-neu@example.test|Nutzer gelöscht'], 'der gescheiterte Versand steht im Protokoll');
+ok(!str_contains((string) file_get_contents($tmp_root . '/config/audit.jsonl'), $cf_password), 'das Protokoll enthält keine Passwörter');
+
+put($tmp_root . '/config/audit.jsonl', json_encode(['at' => time() - 91 * 86400, 'event' => 'user_deleted', 'who' => 'uralt@example.test', 'ip' => '', 'detail' => ''])
+    . "\nkaputte Zeile\n" . json_encode(['at' => time(), 'event' => 'aus_der_zukunft', 'who' => '<b>x</b>', 'ip' => '192.0.2.7', 'detail' => '']) . "\n");
+$page = request('GET', '/admin.php?action=audit');
+ok($page['status'] === 200 && str_contains($page['body'], 'aus_der_zukunft') && str_contains($page['body'], '&lt;b&gt;x&lt;/b&gt;') && str_contains($page['body'], '192.0.2.7'), 'Reiter "Protokoll" zeigt Einträge maskiert, auch unbekannte');
+ok(!str_contains($page['body'], 'uralt@example.test') && !str_contains($page['body'], 'kaputte Zeile'), 'Einträge über 90 Tage und kaputte Zeilen fehlen');
+act(['user_id' => $cf_id, 'regenerate_user_token' => '1']);
+is_same(count(audit_entries($tmp_root)), 2, 'der nächste Eintrag räumt sie auch aus der Datei');
+$cf_line = json_encode(['at' => time(), 'event' => 'user_locked', 'who' => 'x', 'ip' => '', 'detail' => '']) . "\n";
+put($tmp_root . '/config/audit.jsonl', str_repeat($cf_line, 600));
+act(['user_id' => $cf_id, 'regenerate_user_token' => '1']);
+is_same(count(audit_entries($tmp_root)), 500, 'mehr als 500 Einträge bleiben nicht liegen');
+
+group('Bestätigung mit Zwei-Faktor-Anmeldung, auch auf gemerktem Gerät und beim Update');
+
+cms_users_cache_clear();
+cms_two_factor_enable($cf_id, $tf_secret, 0);
+$cf_device = str_repeat('ab', 32);
+$cf_fresh  = static function () use ($cf_id, $tf_secret): string {
+    cms_users_cache_clear();
+    cms_two_factor_update($cf_id, ['last_step' => 0]);
+    return cms_totp_code($tf_secret, intdiv(time(), CMS_TOTP_PERIOD));
+};
+tf_login($cf_password, 'zweiter-neu@example.test');
+$r = tf_send_code($cf_fresh(), ['remember_device' => '1']);
+preg_match('/^Set-Cookie:\s*(cms_device_[0-9a-f]+=[0-9a-f]+)/im', implode("\n", $r['headers']), $m);
+$cookie = '';
+$cf_csrf = csrf_from(request('GET', '/admin.php')['body']);
+$cookie .= '; ' . ($m[1] ?? '');
+request('POST', '/admin.php', ['csrf_token' => $cf_csrf, 'admin_email' => 'zweiter-neu@example.test', 'admin_password' => $cf_password]);
+ok(str_contains(request('GET', '/admin.php')['body'], 'Seiten ('), 'das gemerkte Gerät meldet ohne Code an');
+
+$cf_invite = ['invite_email' => 'zweifaktor-gast@example.test', 'invite_role' => 'content_creator', 'invite_user' => '1'];
+$r = act($cf_invite);
+ok($is_confirm_page($r) && str_contains($r['body'], 'name="confirm_code"'), 'die Bestätigung fragt trotzdem nach dem Code');
+$r = act($cf_invite + ['confirm_password' => $cf_password]);
+ok(str_contains($r['body'], 'Bitte gib auch den Code'), 'das Passwort allein reicht nicht');
+$r = act($cf_invite + ['confirm_password' => $cf_password, 'confirm_code' => '000000x']);
+ok($is_confirm_page($r) && str_contains($r['body'], 'Der Code ist falsch'), 'ein falscher Code auch nicht');
+is_same(find_test_user($tmp_root, 'zweifaktor-gast@example.test'), null, 'bis hier ist niemand eingeladen');
+act($cf_invite + ['confirm_password' => $cf_password, 'confirm_code' => $cf_fresh()]);
+ok(find_test_user($tmp_root, 'zweifaktor-gast@example.test') !== null, 'mit Passwort und Code läuft die Aktion');
+
+patch_test_config($tmp_root, ['update_upload_enabled' => true, 'smtp_port' => $smtp_new['port'], 'site_domain' => '']);
+smtp_mails($smtp_new);
+$page = request('GET', '/admin.php?action=update')['body'];
+ok(str_contains($page, 'name="confirm_code"'), 'das Update-Formular hat ein Codefeld');
+$cf_update = ['csrf_token' => csrf_from($page), 'current_password' => $cf_password, 'update_upload' => '1'];
+$r = upload_file('/admin.php', $cf_update, $update_zip_file);
+ok(str_contains($r['body'], 'Bitte gib auch den Code') && !is_file($tmp_root . '/VERSION'), 'ohne Code kein Update, trotz frischer Bestätigung und gemerktem Gerät');
+$r = upload_file('/admin.php', $cf_update + ['confirm_code' => $cf_fresh()], $update_zip_file);
+ok(str_contains($r['body'], 'Update eingespielt: Version 9.9.9'), 'mit Code läuft es');
+$cf_mails = smtp_mails($smtp_new);
+ok(count($cf_mails) === 1 && str_contains($cf_mails[0]['text'], 'Was: Update eingespielt') && str_contains($cf_mails[0]['text'], '→ 9.9.9'), 'und meldet sich mit beiden Versionen per Mail');
+unset($cf_update['update_upload']);
+$r = request('POST', '/admin.php', $cf_update + ['update_restore' => '1']);
+ok(str_contains($r['body'], 'Bitte gib auch den Code'), 'Wiederherstellen verlangt den Code ebenfalls');
+$r = request('POST', '/admin.php', $cf_update + ['update_restore' => '1', 'confirm_code' => $cf_fresh()]);
+ok(str_contains($r['body'], 'Sicherung wiederhergestellt'), 'mit Code klappt es');
+is_same(count(smtp_mails($smtp_new)), 1, 'auch dazu geht eine Mail raus');
+@unlink($tmp_root . '/VERSION');
+
+$r = act(['two_factor_disable' => '1', 'current_password' => $cf_password]);
+$cf_mails = smtp_mails($smtp_new);
+ok(count($cf_mails) === 1 && str_contains($cf_mails[0]['text'], 'Zwei-Faktor-Anmeldung ausgeschaltet'), 'Ausschalten der Zwei-Faktor-Anmeldung meldet sich per Mail');
+
+tf_login($new_password, 'admin@example.test');
+$cookie_admin_only = $cookie;
+cms_users_cache_clear();
+cms_set_user_password(find_test_user($tmp_root, 'zweifaktor-gast@example.test')['id'], cms_hash_password($cf_password));
+tf_login($cf_password, 'zweifaktor-gast@example.test');
+is_same(request('GET', '/admin.php?action=audit')['status'], 403, 'Content Creator sieht das Protokoll nicht');
+$r = act(['user_id' => $cf_id, 'delete_user' => '1', 'confirm_password' => $cf_password]);
+is_same($r['status'], 403, 'und bekommt für Admin-Aktionen auch mit Passwort 403');
+
+$cookie = $cookie_admin_only;
+cms_users_cache_clear();
+foreach (['zweiter-neu@example.test', 'fremd@example.test', 'zweifaktor-gast@example.test'] as $cf_email) {
+    cms_delete_user(find_test_user($tmp_root, $cf_email)['id']);
+}
+put($tmp_root . '/config/config.php', $cfg_snapshot);
 
 // ─── Ergebnis ────────────────────────────────────────────────────────────────
 

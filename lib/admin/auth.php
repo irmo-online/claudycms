@@ -412,17 +412,14 @@ function handle_reset_password_request(): ?string {
     // gilt nur für die Anfrage-Mail, nicht mehr für die Bestätigung
     // danach. Der Nutzer ist ohnehin schon eingeloggt (oder bei der
     // Codeabfrage) und sieht sein neues Passwort funktionieren.
-    $cfg  = load_config();
-    $site = $cfg['site_title'] !== '' ? $cfg['site_title'] : 'deine Website';
     if ($is_new_account) {
-        $subject = 'Dein Zugang ist eingerichtet';
-        $body    = "Dein Passwort für {$site} wurde soeben festgelegt — dein Zugang ist ab sofort nutzbar.";
+        security_event(AuditEvent::UserActivated, '', $user);
+        $cfg  = load_config();
+        $site = $cfg['site_title'] !== '' ? $cfg['site_title'] : 'deine Website';
+        send_user_email($cfg, $user['email'], 'Dein Zugang ist eingerichtet', "Dein Passwort für {$site} wurde soeben festgelegt — dein Zugang ist ab sofort nutzbar.");
     } else {
-        $subject = 'Dein Passwort wurde geändert';
-        $body    = "Dein Passwort für {$site} wurde soeben per Link geändert.\n\n"
-            . 'Warst das nicht du, prüfe umgehend den Zugriff auf dein Konto und dein E-Mail-Postfach.';
+        security_event(AuditEvent::PasswordChanged, 'über den Link aus der E-Mail', $user, [$user['email']]);
     }
-    send_user_email($cfg, $user['email'], $subject, $body);
 
     header('Location: admin.php');
     exit;
@@ -527,7 +524,7 @@ function require_role(string $permission): void {
 /** Meldet den Nutzer in der laufenden Session an. Alle Prüfungen sind Sache des Aufrufers. */
 function complete_login(array $user): void {
     session_regenerate_id(true); // Prevent session fixation
-    unset($_SESSION['two_factor_pending']);
+    unset($_SESSION['two_factor_pending'], $_SESSION['confirmed'], $_SESSION['confirm_failures']);
     $_SESSION['user_id'] = $user['id'];
     // Session-Lebensdauer (L5): Grundlage fuer Idle-Timeout und
     // absolutes Maximum in is_logged_in().

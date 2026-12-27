@@ -28,7 +28,7 @@ Für Portfolio-Seiten, kleine Unternehmens- und Freelancer-Websites und alle Pro
 
 ## Sicherheit
 
-Passwort-Hashing mit bcrypt, CSRF-Schutz auf allen Formularen, Schutz vor Session Fixation, Brute-Force-Schutz (je Sitzung, IP und Konto), Zwei-Faktor-Anmeldung, Path-Traversal-Schutz, Dateiendungs-Whitelist, Bildprüfung über den tatsächlichen Dateiinhalt, Positivliste für SVG und ein Admin-Bereich ohne `'unsafe-inline'` in der Content-Security-Policy. Schwachstellen bitte wie in [SECURITY.md](SECURITY.md) beschrieben melden.
+Passwort-Hashing mit bcrypt, CSRF-Schutz auf allen Formularen, Schutz vor Session Fixation, Brute-Force-Schutz (je Sitzung, IP und Konto), Zwei-Faktor-Anmeldung, erneute Bestätigung vor kritischen Admin-Aktionen, Protokoll und Info-Mails bei Änderungen an Zugängen, Path-Traversal-Schutz, Dateiendungs-Whitelist, Bildprüfung über den tatsächlichen Dateiinhalt, Positivliste für SVG und ein Admin-Bereich ohne `'unsafe-inline'` in der Content-Security-Policy. Schwachstellen bitte wie in [SECURITY.md](SECURITY.md) beschrieben melden.
 
 ## Installation
 
@@ -55,7 +55,7 @@ Mit diesem Weg ließe sich PHP-Code auf den Server bringen. Deshalb ist er aus, 
 'update_upload_enabled' => true,
 ```
 
-Die Zeile lässt sich nur per FTP setzen, nicht im Admin und nicht über die KI-Anbindung. Ein übernommener Admin-Zugang allein reicht also nicht. Zum Einspielen ist außerdem das aktuelle Passwort nötig. Gebraucht wird die PHP-Erweiterung `zip`.
+Die Zeile lässt sich nur per FTP setzen, nicht im Admin und nicht über die KI-Anbindung. Ein übernommener Admin-Zugang allein reicht also nicht. Zum Einspielen ist außerdem das aktuelle Passwort nötig, bei eingeschalteter Zwei-Faktor-Anmeldung auch ein Code. Gebraucht wird die PHP-Erweiterung `zip`.
 
 **Hinweis auf neue Versionen:** Höchstens einmal am Tag fragt das CMS beim Aufruf des Admins bei der GitHub-API nach dem neuesten Release. Ist es neuer als die installierte Version, sehen Admins oben einen Hinweis mit Link zu den Änderungen, bei Sicherheitsupdates rot. Content Creator sehen nichts. Dabei erfährt GitHub die IP-Adresse des Servers und den Zeitpunkt der Anfrage, sonst nichts: keine Domain, keine Version, keine Daten über Inhalte oder Besucher. Heruntergeladen wird nichts. Ist GitHub nicht erreichbar, gibt es keinen Hinweis, und der nächste Versuch kommt nach einer Stunde. Wer nicht warten will, klickt unter „Einstellungen“ → „Update“ auf „Jetzt prüfen“. Abschalten lässt sich die Prüfung unter „Einstellungen“ → „Update-Prüfung“. Sie braucht `allow_url_fopen` und die PHP-Erweiterung `openssl`, fehlt eines davon, bleibt der Hinweis einfach aus.
 
@@ -119,7 +119,7 @@ ClaudyCMS/
 │   ├── admin/         POST-Handler des Admin-Backends
 │   ├── views/         Templates (Admin und Anmeldung)
 │   └── phpmailer/     SMTP-Versand
-├── config/            config.example.php, zur Laufzeit config.php und users.json
+├── config/            config.example.php, zur Laufzeit config.php, users.json und audit.jsonl (Protokoll)
 ├── content/           Markdown-Seiten
 ├── assets/            style.css, core.css, admin.css, Schriftarten, Bilder
 ├── extensions/        optionale Erweiterungen

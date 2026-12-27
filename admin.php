@@ -110,6 +110,9 @@ require_once __DIR__ . '/lib/admin/page-list.php';
 require_once __DIR__ . '/lib/admin/auth.php';
 require_once __DIR__ . '/lib/admin/two-factor.php';
 require_once __DIR__ . '/lib/admin/mail.php';
+// Erneute Bestätigung vor kritischen Aktionen und das Protokoll dazu.
+require_once __DIR__ . '/lib/admin/confirm.php';
+require_once __DIR__ . '/lib/admin/audit.php';
 
 // Helfer für die Templates unter lib/views/ (Auth-Renderer, CSS-Link, Icons).
 require_once __DIR__ . '/lib/views/helpers.php';
@@ -232,6 +235,9 @@ if (isset($_POST['two_factor_code'])) {
 
 // Show login form if not authenticated
 if (!is_logged_in()) {
+    if (get_str('session') === 'ended') {
+        $login_error ??= 'Zu viele falsche Eingaben. Du wurdest abgemeldet.';
+    }
     admin_render_auth('login', 'Admin Login', ['error' => $login_error ?? null]);
     exit;
 }
@@ -277,6 +283,9 @@ if ($action === 'fonts') {
     require_role('settings');
 }
 if ($action === 'update') {
+    require_role('settings');
+}
+if ($action === 'audit') {
     require_role('settings');
 }
 
@@ -392,6 +401,7 @@ $admin_views = [
     'fonts'     => 'fonts',
     'ai'        => 'ai',
     'update'    => 'update',
+    'audit'     => 'audit',
 ];
 $view = $admin_views[$action] ?? null;
 unset($admin_views);

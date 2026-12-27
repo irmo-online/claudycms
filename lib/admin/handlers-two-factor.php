@@ -15,13 +15,6 @@ if (!defined('CMS_ENTRY')) {
     exit('Forbidden');
 }
 
-/** @return string|null Fehlertext, null wenn das aktuelle Passwort stimmt */
-function two_factor_guard_password(array $me): ?string {
-    return password_verify(post_str('current_password'), (string)($me['password_hash'] ?? ''))
-        ? null
-        : 'Aktuelles Passwort ist falsch.';
-}
-
 function handle_two_factor_start(): HandlerResult {
     $error = guard(null);
     if ($error !== null) {
@@ -57,7 +50,7 @@ function handle_two_factor_enable(): HandlerResult {
     if ($secret === '') {
         return HandlerResult::failure('Die Einrichtung ist abgelaufen. Bitte fang noch einmal an.', 'profile');
     }
-    $error = two_factor_guard_password($me);
+    $error = verify_current_password($me);
     if ($error !== null) {
         return HandlerResult::failure($error, 'profile');
     }
@@ -71,13 +64,14 @@ function handle_two_factor_enable(): HandlerResult {
         return HandlerResult::failure('Speichern ist gerade nicht möglich. Bitte versuch es erneut.', 'profile');
     }
     two_factor_setup_end();
+    security_event(AuditEvent::TwoFactorEnabled);
     two_factor_flash_codes($me, $codes);
     return HandlerResult::redirect('admin.php?action=profile#zwei-faktor');
 }
 
 function handle_two_factor_recovery(): HandlerResult {
     $me = current_user();
-    $error = guard(null) ?? two_factor_guard_password($me);
+    $error = guard(null) ?? verify_current_password($me);
     if ($error !== null) {
         return HandlerResult::failure($error, 'profile');
     }
@@ -85,6 +79,7 @@ function handle_two_factor_recovery(): HandlerResult {
     if ($codes === null) {
         return HandlerResult::failure('Neue Notfallcodes konnten nicht erzeugt werden.', 'profile');
     }
+    security_event(AuditEvent::RecoveryRenewed);
     two_factor_flash_codes($me, $codes);
     return HandlerResult::redirect('admin.php?action=profile#zwei-faktor');
 }
@@ -102,13 +97,15 @@ function handle_two_factor_devices(): HandlerResult {
 
 function handle_two_factor_disable(): HandlerResult {
     $me = current_user();
-    $error = guard(null) ?? two_factor_guard_password($me);
+    $error = guard(null) ?? verify_current_password($me);
     if ($error !== null) {
         return HandlerResult::failure($error, 'profile');
     }
-    return cms_two_factor_disable($me['id'])
-        ? HandlerResult::success('Zwei-Faktor-Anmeldung ausgeschaltet. Den Eintrag in deiner App kannst du löschen.', 'profile')
-        : HandlerResult::failure('Ausschalten ist gerade nicht möglich. Bitte versuch es erneut.', 'profile');
+    if (!cms_two_factor_disable($me['id'])) {
+        return HandlerResult::failure('Ausschalten ist gerade nicht möglich. Bitte versuch es erneut.', 'profile');
+    }
+    security_event(AuditEvent::TwoFactorDisabled, '', null, [$me['email']]);
+    return HandlerResult::success('Zwei-Faktor-Anmeldung ausgeschaltet. Den Eintrag in deiner App kannst du löschen.', 'profile');
 }
 
 /**
@@ -120,7 +117,7 @@ function handle_two_factor_disable(): HandlerResult {
  * auffällt. Scheitert der Versand, bleibt es trotzdem beim Zurücksetzen.
  */
 function handle_two_factor_reset_user(): HandlerResult {
-    $error = guard('users');
+    $error = guard_confirmed('users', 'Zwei-Faktor-Anmeldung zurücksetzen', 'users');
     if ($error !== null) {
         return HandlerResult::failure($error, 'users');
     }
@@ -134,6 +131,7 @@ function handle_two_factor_reset_user(): HandlerResult {
     if (!cms_two_factor_disable($target['id'])) {
         return HandlerResult::failure('Zurücksetzen ist gerade nicht möglich. Bitte versuch es erneut.', 'users');
     }
+    security_event(AuditEvent::TwoFactorReset, $target['email']);
     $cfg  = load_config();
     $site = $cfg['site_title'] !== '' ? $cfg['site_title'] : 'deine Website';
     send_user_email(
