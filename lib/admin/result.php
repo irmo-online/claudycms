@@ -40,8 +40,7 @@ final class HandlerResult {
 
     /**
      * Erfolg, nach dem die Antwort nicht gerendert, sondern umgeleitet wird.
-     * Die Meldung muss das Ziel selbst erzeugen, sie überlebt den Redirect
-     * nicht.
+     * Eine Meldung fürs Ziel vorher mit admin_flash() merken.
      */
     public static function redirect(string $url): self {
         return new self(true, '', '', null, $url);

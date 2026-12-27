@@ -12,6 +12,23 @@ if (!defined('CMS_ENTRY')) {
     http_response_code(403);
     exit('Forbidden');
 }
+
+// Update per ZIP von 1.1.1 oder älter: dort gibt noch der alte Code im Speicher
+// die Antwort aus und bindet dafür schon diese neue Datei ein. Er kennt die
+// Funktionen der neuen Vorlagen nicht, die Seite bräche mittendrin ab. Also erst
+// die Meldung merken und neu laden, dann läuft überall der neue Code.
+// Hier nur benutzen, was es in 1.1.0 schon gab.
+if (!function_exists('admin_flash')) {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $message !== '') {
+        $_SESSION['admin_flash'] = $message;
+        header('Location: admin.php?action=update', true, 303);
+        exit;
+    }
+    // Darf opcache_reset() auf dem Server nicht laufen, liefert PHP die alte
+    // admin.php noch ein paar Sekunden aus. Warten statt im Kreis umleiten.
+    header('Refresh: 3');
+    exit('<!DOCTYPE html><html lang="de"><meta charset="UTF-8"><title>Update</title><p>Das CMS wurde gerade aktualisiert. Die Seite lädt gleich neu.</p></html>');
+}
 ?>
 <!DOCTYPE html>
 <html lang="de">

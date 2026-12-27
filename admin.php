@@ -380,7 +380,7 @@ if ($post_key !== null) {
     $action  = $result->action ?? $action;
     unset($result);
 } else {
-    $message = admin_page_created_message($action);
+    $message = admin_take_flash() ?: admin_page_created_message($action);
     $error   = admin_post_too_large_error();
 }
 unset($post_handlers, $post_key);
