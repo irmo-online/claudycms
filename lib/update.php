@@ -260,10 +260,20 @@ function cms_update_backup_info(string $root): ?array {
     ];
 }
 
-/** Geänderter PHP-Code soll sofort gelten, nicht erst nach Ablauf des OPcache. */
+/**
+ * Geänderter PHP-Code soll sofort gelten, nicht erst nach Ablauf des OPcache.
+ *
+ * Manche Hoster sperren opcache_reset(). PHP prüft dann jede Datei für sich erst
+ * nach opcache.revalidate_freq Sekunden neu, bis dahin träfe alter Code auf neue
+ * Vorlagen. Diese Zeit wartet das Update ab. Auf der Kommandozeile gibt es
+ * keinen Cache, der den nächsten Aufruf überdauert.
+ */
 function cms_update_reset_opcache(): void {
-    if (function_exists('opcache_reset')) {
-        @opcache_reset();
+    if (function_exists('opcache_reset') && @opcache_reset()) {
+        return;
+    }
+    if (PHP_SAPI !== 'cli' && ini_get('opcache.enable')) {
+        sleep(min(10, (int)ini_get('opcache.revalidate_freq') + 1));
     }
 }
 

@@ -402,7 +402,7 @@ function request(string $method, string $path, ?array $form = null, bool $with_c
  *
  * @param array<string,string> $fields Normale Formularfelder (inkl. csrf_token)
  * @param array<string,array{name:string,type:string,data:string}> $files Feldname => Datei
- * @return array{status:int, body:string}
+ * @return array{status:int, body:string, location:?string}
  */
 function upload_file(string $path, array $fields, array $files): array {
     global $base_url, $cookie;
@@ -440,12 +440,21 @@ function upload_file(string $path, array $fields, array $files): array {
     $raw = $raw === false ? '' : $raw;
 
     $status = 0;
+    $location = null;
     foreach ($http_response_header ?? [] as $line) {
         if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $m)) {
             $status = (int) $m[1];
         }
+        if (preg_match('/^Location:\s*(.+)$/i', $line, $m)) {
+            $location = trim($m[1]);
+        }
     }
-    return ['status' => $status, 'body' => $raw];
+    return ['status' => $status, 'body' => $raw, 'location' => $location];
+}
+
+/** Folgt einer 303-Weiterleitung per GET, wie der Browser. Ohne Weiterleitung kommt $r unverändert zurück. */
+function follow(array $r): array {
+    return $r['status'] === 303 ? request('GET', '/' . $r['location']) : $r;
 }
 
 /** Das CSRF-Token aus einer gerenderten Seite ziehen. */
@@ -2844,7 +2853,10 @@ ok(str_contains($r['body'], 'Aktuelles Passwort ist falsch'), 'falsches Passwort
 ok(!is_file($tmp_root . '/VERSION'), 'und nichts eingespielt');
 
 $r = upload_file('/admin.php', ['csrf_token' => $update_csrf, 'current_password' => $password, 'update_upload' => '1'], $update_zip_file);
-ok(str_contains($r['body'], 'Update eingespielt: Version 9.9.9'), 'Update mit richtigem Passwort meldet Erfolg');
+is_same([$r['status'], $r['location'], $r['body']], [303, 'admin.php?action=update', ''], 'nach dem Update gibt der alte Code keine Seite mehr aus, er leitet weiter');
+$r = follow($r);
+ok(str_contains($r['body'], 'Update eingespielt: Version 9.9.9') && str_contains($r['body'], '</html>'), 'Update mit richtigem Passwort meldet Erfolg');
+ok(!str_contains(request('GET', '/admin.php?action=update')['body'], 'Update eingespielt'), 'die Meldung erscheint nur einmal');
 clearstatcache();
 is_same(trim((string) @file_get_contents($tmp_root . '/VERSION')), '9.9.9', 'VERSION ist eingespielt');
 ok(str_contains(request('GET', '/admin.php?action=update')['body'], 'Sicherung vor dem letzten Update'), 'die Sicherung wird angezeigt');
@@ -2854,7 +2866,75 @@ $r = upload_file('/admin.php', ['csrf_token' => $update_csrf, 'current_password'
 ok(str_contains($r['body'], 'bereits installiert'), 'dieselbe Version ohne Bestätigung wird abgewiesen');
 
 $r = request('POST', '/admin.php', ['csrf_token' => $update_csrf, 'current_password' => $password, 'update_restore' => '1']);
-ok(str_contains($r['body'], 'Sicherung wiederhergestellt'), 'Wiederherstellen meldet Erfolg');
+// Vor dem Update gab es im Test keine VERSION, das zählt wie eine alte Version.
+is_same($r['status'], 200, 'eine Sicherung bis 1.1.1 wird ohne Weiterleitung gemeldet, der alte Admin könnte die Meldung nicht zeigen');
+ok(str_contains($r['body'], 'Sicherung wiederhergestellt') && str_contains($r['body'], '</html>'), 'Wiederherstellen meldet Erfolg');
+
+// Neue Vorlage ruft eine Funktion auf, die der laufende Code nicht kennt.
+/** Release-ZIP aus dem Test-Webroot, einzelne Dateien ausgetauscht. @param array<string, string> $changed */
+function update_zip_with(string $tmp_root, string $version, array $changed): array {
+    $path = sys_get_temp_dir() . '/cms-admin-update-' . getmypid() . '.zip';
+    $zip  = new ZipArchive();
+    $zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    $files = ['VERSION' => $version . "\n", 'admin.php' => null, 'index.php' => null];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tmp_root . '/lib', FilesystemIterator::SKIP_DOTS)) as $item) {
+        $files['lib/' . substr($item->getPathname(), strlen($tmp_root . '/lib/'))] = null;
+    }
+    foreach (array_merge($files, $changed) as $rel => $contents) {
+        $zip->addFromString('claudycms/' . $rel, $contents ?? (string) file_get_contents($tmp_root . '/' . $rel));
+    }
+    $zip->close();
+    $data = (string) file_get_contents($path);
+    @unlink($path);
+    return ['update_zip' => ['name' => 'claudycms.zip', 'type' => 'application/zip', 'data' => $data]];
+}
+
+$update_lib = static fn(string $rel): string => (string) file_get_contents($tmp_root . '/lib/' . $rel);
+$update_post = ['csrf_token' => $update_csrf, 'current_password' => $password, 'update_upload' => '1'];
+$update_log  = $tmp_root . '/server.log';
+$update_new_layout  = str_replace('<body>', '<body><?= admin_from_the_future() ?>', $update_lib('views/admin/layout.php'));
+$update_new_helpers = $update_lib('admin/helpers.php') . "\nfunction admin_from_the_future(): string { return 'neue-vorlage'; }\n";
+put($tmp_root . '/VERSION', "9.0.0\n");
+$log_offset = (int) @filesize($update_log);
+$r = follow(upload_file('/admin.php', $update_post, update_zip_with($tmp_root, '9.1.0', [
+    'lib/views/admin/layout.php' => $update_new_layout, 'lib/admin/helpers.php' => $update_new_helpers,
+])));
+ok(str_contains($r['body'], 'neue-vorlage') && str_contains($r['body'], 'Update eingespielt: Version 9.1.0') && str_contains($r['body'], '</html>'), 'neue Vorlage mit neuer Funktion: die Seite danach ist vollständig');
+$r = request('POST', '/admin.php', ['csrf_token' => $update_csrf, 'current_password' => $password, 'update_restore' => '1']);
+is_same($r['status'], 303, 'eine Sicherung ab der nächsten Version meldet sich über die Weiterleitung');
+$r = follow($r);
+ok(str_contains($r['body'], 'Sicherung wiederhergestellt: Version 9.0.0') && !str_contains($r['body'], 'neue-vorlage') && str_contains($r['body'], '</html>'), 'auch die Seite nach dem Wiederherstellen ist vollständig');
+
+// Stand 1.1.1: keine gemerkte Meldung, der Handler lässt die Seite direkt ausgeben.
+$update_current = ['admin.php' => (string) file_get_contents($tmp_root . '/admin.php')];
+foreach (['admin/helpers.php', 'admin/handlers-update.php', 'views/admin/layout.php'] as $update_rel) {
+    $update_current['lib/' . $update_rel] = $update_lib($update_rel);
+}
+$update_zip_current = update_zip_with($tmp_root, '9.2.0', ['lib/views/admin/layout.php' => $update_new_layout, 'lib/admin/helpers.php' => $update_new_helpers]);
+put($tmp_root . '/admin.php', str_replace('admin_take_flash() ?: ', '', $update_current['admin.php']));
+put($tmp_root . '/lib/admin/helpers.php', str_replace(['function admin_flash(', 'function admin_take_flash('], ['function unused_a(', 'function unused_b('], $update_current['lib/admin/helpers.php']));
+put($tmp_root . '/lib/admin/handlers-update.php', preg_replace(
+    '/admin_flash\((.+)\);\n    return HandlerResult::redirect\([^)]*\);/',
+    "return HandlerResult::success($1, 'update');",
+    $update_current['lib/admin/handlers-update.php']
+));
+put($tmp_root . '/lib/views/admin/layout.php', preg_replace('/^if \(!function_exists\(\'admin_flash\'\)\) \{.*?^\}$/ms', '', $update_current['lib/views/admin/layout.php']));
+ok(str_contains(request('GET', '/admin.php')['body'], '</html>'), 'der nachgebaute alte Stand läuft');
+$r = upload_file('/admin.php', $update_post, $update_zip_current);
+is_same([$r['status'], $r['location'], $r['body']], [303, 'admin.php?action=update', ''], 'alter Code mit neuer Vorlage: die Vorlage leitet weiter');
+$r = follow($r);
+ok(str_contains($r['body'], 'neue-vorlage') && str_contains($r['body'], 'Update eingespielt: Version 9.2.0') && str_contains($r['body'], '</html>'), 'danach steht die vollständige Seite mit der Meldung da');
+
+// Neue Vorlage, admin.php und Helfer noch alt: so sieht es kurz aus, wenn der Server opcache_reset() sperrt.
+put($tmp_root . '/admin.php', str_replace('admin_take_flash() ?: ', '', $update_current['admin.php']));
+put($tmp_root . '/lib/admin/helpers.php', str_replace(['function admin_flash(', 'function admin_take_flash('], ['function unused_a(', 'function unused_b('], $update_current['lib/admin/helpers.php']));
+$r = request('GET', '/admin.php');
+ok($r['status'] === 200 && header_value($r, 'Refresh') === '3' && str_contains($r['body'], 'gerade aktualisiert') && str_contains($r['body'], '</html>'), 'alter Code bei einem normalen Aufruf: kurzer Hinweis statt Umleitungsschleife');
+
+foreach ($update_current as $update_rel => $update_contents) {
+    put($tmp_root . '/' . $update_rel, $update_contents);
+}
+ok(!str_contains((string) file_get_contents($update_log, false, null, $log_offset), 'Fatal error'), 'kein Fatal Error im Server-Log');
 
 file_put_contents($tmp_root . '/config/config.php', $update_cfg_before);
 @unlink($tmp_root . '/VERSION');
@@ -4009,7 +4089,7 @@ ok(str_contains($page, 'name="confirm_code"'), 'das Update-Formular hat ein Code
 $cf_update = ['csrf_token' => csrf_from($page), 'current_password' => $cf_password, 'update_upload' => '1'];
 $r = upload_file('/admin.php', $cf_update, $update_zip_file);
 ok(str_contains($r['body'], 'Bitte gib auch den Code') && !is_file($tmp_root . '/VERSION'), 'ohne Code kein Update, trotz frischer Bestätigung und gemerktem Gerät');
-$r = upload_file('/admin.php', $cf_update + ['confirm_code' => $cf_fresh()], $update_zip_file);
+$r = follow(upload_file('/admin.php', $cf_update + ['confirm_code' => $cf_fresh()], $update_zip_file));
 ok(str_contains($r['body'], 'Update eingespielt: Version 9.9.9'), 'mit Code läuft es');
 $cf_mails = smtp_mails($smtp_new);
 ok(count($cf_mails) === 1 && str_contains($cf_mails[0]['text'], 'Was: Update eingespielt') && str_contains($cf_mails[0]['text'], '→ 9.9.9'), 'und meldet sich mit beiden Versionen per Mail');

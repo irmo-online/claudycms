@@ -11,6 +11,10 @@ declare(strict_types=1);
  * einen Vorgang, eine frische Bestätigung von einer anderen Aktion reicht nicht.
  * Den Schalter setzt nur, wer per FTP Zugriff hat, ein übernommener
  * Admin-Zugang allein reicht also nicht, um Code einzuspielen.
+ *
+ * Nach dem Austausch der Dateien läuft dieser Request noch mit dem alten Code,
+ * auf der Platte liegen schon die neuen Vorlagen. Die passen nicht unbedingt
+ * zusammen, deshalb zeigt erst der nächste Aufruf das Ergebnis.
  */
 if (!defined('CMS_ENTRY')) {
     http_response_code(403);
@@ -53,10 +57,8 @@ function handle_update_upload(): HandlerResult {
         return HandlerResult::failure($result['error'], 'update');
     }
     security_event(AuditEvent::UpdateInstalled, "Version {$result['old_version']} → {$result['version']}");
-    return HandlerResult::success(
-        "Update eingespielt: Version {$result['version']} (vorher {$result['old_version']}), {$result['count']} Dateien ersetzt.",
-        'update'
-    );
+    admin_flash("Update eingespielt: Version {$result['version']} (vorher {$result['old_version']}), {$result['count']} Dateien ersetzt.");
+    return HandlerResult::redirect('admin.php?action=update');
 }
 
 // "Jetzt prüfen": fragt nur nach der neuesten Version und ändert keinen Code,
@@ -82,8 +84,12 @@ function handle_update_restore(): HandlerResult {
         return HandlerResult::failure($result['error'], 'update');
     }
     security_event(AuditEvent::UpdateRestored, "Version {$result['version']}");
-    return HandlerResult::success(
-        "Sicherung wiederhergestellt: Version {$result['version']}, {$result['count']} Dateien zurückgespielt.",
-        'update'
-    );
+    $message = "Sicherung wiederhergestellt: Version {$result['version']}, {$result['count']} Dateien zurückgespielt.";
+    // Bis 1.1.1 kennt der Admin admin_flash() nicht, die Meldung ginge verloren.
+    // Dessen Vorlagen kommen aber mit dem jetzigen Code zurecht.
+    if (version_compare($result['version'], '1.1.1', '<=')) {
+        return HandlerResult::success($message, 'update');
+    }
+    admin_flash($message);
+    return HandlerResult::redirect('admin.php?action=update');
 }

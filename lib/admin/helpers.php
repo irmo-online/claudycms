@@ -10,6 +10,7 @@ declare(strict_types=1);
  *   - fail_403()                             Abbruch mit 403
  *   - guard()                                Rolle + CSRF in einem Aufruf
  *   - cfg_update()                           Config laden, ändern, speichern
+ *   - admin_flash() / admin_take_flash()     Meldung über eine Weiterleitung hinweg
  *   - admin_ini_bytes()                      Größenangabe aus der php.ini
  *   - admin_post_too_large_error()           Meldung bei verworfenem POST
  *
@@ -105,6 +106,20 @@ function cfg_update(callable $mutate): ?string {
         return $result;
     }
     return save_config($result) ? null : ADMIN_CONFIG_SAVE_ERROR;
+}
+
+// ─── Meldung nach Weiterleitung ─────────────────────────────────────────────
+
+/** Merkt eine Erfolgsmeldung für den nächsten Seitenaufruf, für HandlerResult::redirect(). */
+function admin_flash(string $message): void {
+    $_SESSION['admin_flash'] = $message;
+}
+
+/** Die gemerkte Meldung, genau einmal. */
+function admin_take_flash(): string {
+    $message = $_SESSION['admin_flash'] ?? '';
+    unset($_SESSION['admin_flash']);
+    return is_string($message) ? $message : '';
 }
 
 // ─── Upload-Grenzen ─────────────────────────────────────────────────────────
